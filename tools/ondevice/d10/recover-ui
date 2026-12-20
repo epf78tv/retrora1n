@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+case "${1:---status}" in
+    --status)
+        /bin/launchctl list | /bin/grep -E 'UserEventAgent|SpringBoard|uihealth|spdwatch|com.openssh.sshd|BlueTool|BTServer'
+        if [ -x /usr/libexec/skeuse_spdcheck ]; then
+            if /usr/libexec/skeuse_spdcheck; then
+                echo "SPD lookup succeeded. Responsiveness unknown."
+            else
+                echo "SPD lookup failed."
+            fi
+        fi
+        exit 0 ;;
+    --after-hang) [ "$#" = 1 ] || exit 64 ;;
+    *) exit 64 ;;
+esac
+[ "$(/usr/bin/id -u)" = 0 ] || exit 77
+case "$(/usr/sbin/sysctl -n hw.model)" in D10AP|d10ap) ;; *) exit 78 ;; esac
+job=com.apple.UserEventAgent-System
+agent_pid() {
+    /bin/launchctl list | while read -r pid status label; do
+        [ "${label:-$status}" = "$job" ] || continue
+        case "$pid" in ''|*[!0-9]*|0|1) exit 1 ;; esac
+        echo "$pid"
+        break
+    done
+}
+before=$(agent_pid)
+[ -n "$before" ] || exit 69
+/bin/launchctl stop "$job"
+for attempt in 1 2 3 4 5 6; do
+    /bin/sleep 2
+    after=$(agent_pid || :)
+    if [ -n "$after" ] && [ "$after" != "$before" ]; then
+        echo "UserEventAgent restarted. Check the screen."
+        exit 0
+    fi
+done
+echo "No replacement process observed." >&2
+exit 1

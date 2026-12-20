@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _IORegistryCreateIterator, _IOIteratorNext, _IOObjectGetClass, _IORegistryEntryGetName, _IORegistryEntryGetPath, _IORegistryEntryCreateCFProperties, _IOServiceGetBusyState, _IOUSBDeviceControllerCreate, _IOUSBDeviceControllerGetService, _IOUSBDeviceControllerCreateDefaultDescription, _IOUSBDeviceControllerSetDescription, _IOUSBDeviceControllerGoOffAndOnBus, _IOUSBDeviceDescriptionCreateWithType, _IOUSBDeviceDescriptionSetSerialString, _IORegistryEntryCreateCFProperty, _IOServiceMatching, _IOServiceGetMatchingService, _IOServiceOpen, _IOServiceClose, _IOObjectRelease, _IOConnectCallScalarMethod, _IOConnectCallStructMethod, _kIOMasterPortDefault, _IOHIDEventSystemClientCreate, _IOHIDEventCreateKeyboardEvent, _IOHIDEventSystemClientDispatchEvent ]
+...

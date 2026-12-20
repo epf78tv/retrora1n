@@ -1,0 +1,12 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios ]
+install-name: /usr/lib/libSystem.B.dylib
+exports:
+  - targets: [ arm64-ios ]
+    symbols: [ __Block_object_assign, __Block_object_dispose, __NSConcreteStackBlock, ___error, ___stderrp,
+               _accept, _asprintf, _bind, _chmod, _close, _dlerror, _dlopen, _dlsym, _fprintf, _fputc, _free,
+               _fwrite, _getpeereid, _listen, _malloc, _memcmp, _memcpy, _pthread_create, _pthread_detach, _pthread_mutex_lock,
+               _pthread_mutex_unlock, _read, "_realpath$DARWIN_EXTSN", _setvbuf, _signal, _sleep, _socket, _strdup, _strerror, _strlen,
+               _unlink, _write, dyld_stub_binder ]
+...

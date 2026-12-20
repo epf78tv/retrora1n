@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /usr/lib/libMobileGestalt.dylib
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _MGCopyAnswer ]
+...

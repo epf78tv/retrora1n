@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /usr/lib/libSystem.B.dylib
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ ___divdi3, ___error, ___fixdfdi, ___fixunsdfdi, ___floatdidf, ___floatundidf, ___stack_chk_fail, ___stack_chk_guard, ___stderrp, ___udivdi3, _abort, _acos, _asin, _atan, _atan2, _atoi, _bsearch, _calloc, _ceil, _clock, _close, _cos, _cosh, _dlopen, _dlsym, _exit, _exp, _exp2, _fabs, _fclose, _floor, _fopen, _fprintf, _fputs, _free, _frexp, _fwrite, _getenv, _gmtime, _hypot, _llrint, _localtime, _log, _malloc, _memcmp, _memcpy, _memmove, _memset, _mktime, _open, _pow, _printf, _putchar, _read, _realloc, _round, _sin, _sinh, _snprintf, _sscanf, _strchr, _strcmp, _strcpy, _strcspn, _strlen, _strncmp, _strspn, _strstr, _strtod, _strtol, _strtoll, _strtoul, _sysctl, _sysctlbyname, _tan, _tanh, _trunc, _vsnprintf, _write, dyld_stub_binder ]
+...

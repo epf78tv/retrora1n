@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _CFBooleanGetTypeID, _CFBooleanGetValue, _CFDictionaryCreate, _CFGetTypeID, _CFRelease, _CFStringGetCString, _kCFBooleanTrue ]
+...

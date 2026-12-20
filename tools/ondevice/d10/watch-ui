@@ -1,0 +1,22 @@
+#!/bin/sh
+set -u
+armed=0
+misses=0
+while /bin/sleep 20; do
+    /usr/libexec/skeuse-heartbeat
+    case $? in
+        0) armed=1; misses=0 ;;
+        75)
+            [ "$armed" = 1 ] || continue
+            misses=$((misses + 1))
+            [ "$misses" -ge 3 ] || continue
+            armed=0
+            misses=0
+            /bin/date
+            /usr/libexec/skeuse-recover-ui --after-hang
+            echo "Recovery status $?"
+            /bin/sleep 600
+            ;;
+        *) misses=0 ;;
+    esac
+done
