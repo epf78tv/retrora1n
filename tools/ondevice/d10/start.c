@@ -37,7 +37,8 @@ static int supported(void) {
     numberType = dlsym(RTLD_DEFAULT, "CFNumberGetTypeID");
     number = dlsym(RTLD_DEFAULT, "CFNumberGetValue");
     return query && services && notify && numberType && number &&
-           !query("hw.machine", model, &m, NULL, 0) && !strcmp(model, "iPhone9,1") &&
+           !query("hw.machine", model, &m, NULL, 0) &&
+           (!strcmp(model, "iPhone9,1") || !strcmp(model, "iPhone9,3")) &&
            !query("kern.osrelease", version, &v, NULL, 0) && !strcmp(version, "16.3.0");
 }
 

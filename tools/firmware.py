@@ -99,7 +99,7 @@ class Download:
 @dataclass(frozen=True)
 class Firmware(Download):
     build: str
-    board: str
+    boards: tuple[str, ...]
 
     def verify(self, path):
         super().verify(path)
@@ -107,23 +107,27 @@ class Firmware(Download):
             manifest = plistlib.loads(archive.read("BuildManifest.plist"))
             if manifest["ProductBuildVersion"] != self.build:
                 raise ValueError(f"expected build {self.build}")
-            paths = {item["Manifest"]["OS"]["Info"]["Path"]
-                     for item in manifest["BuildIdentities"]
-                     if item["Info"]["DeviceClass"] == self.board}
-            if len(paths) != 1 or not paths.issubset(archive.namelist()):
-                raise ValueError(f"missing OS image for {self.board}")
+            found = {board: set() for board in self.boards}
+            for item in manifest["BuildIdentities"]:
+                board = item["Info"]["DeviceClass"]
+                if board in found:
+                    found[board].add(item["Manifest"]["OS"]["Info"]["Path"])
+            paths = set().union(*found.values())
+            if any(not p for p in found.values()) or len(paths) != 1 or not paths.issubset(archive.namelist()):
+                raise ValueError(f"missing OS image for {'/'.join(self.boards)}")
             return paths.pop()
 
 IOS6 = Firmware(
     "https://secure-appldnld.apple.com/iOS6.1/091-3403.20130502.Xerz1/"
     "iPhone5,1_6.1.4_10B350_Restore.ipsw", 1037550400,
     "02f6073dbef688185f721455b795efd9501babd2976c8d2def70fdd9abadf20e",
-    "10B350", "n41ap")
+    "10B350", ("n41ap",))
 D10 = Firmware(
     "https://secure-appldnld.apple.com/ios10.2.1/031-96718-20170112-61545B16-D81D-11E6-8024-EC01D55B5B9D/"
     "iPhone_7_10.2.1_14D27_Restore.ipsw", 2477896685,
     "e42a25209a78423437db3dca564c3e233e96ace2456958e4906d1d4a3bff4a46",
-    "14D27", "d10ap")
+    "14D27", ("d10ap", "d101ap"))
+D10_PRODUCTS = ("iPhone9,1", "iPhone9,3")
 
 def package(stock, member, image, kernel, output):
     kernel = bytes(kernel)
@@ -137,9 +141,10 @@ def package(stock, member, image, kernel, output):
     with ZipFile(stock) as source, ZipFile(output, "x", allowZip64=True) as dest:
         manifest = plistlib.loads(source.read("BuildManifest.plist"))
         identities = [entry for entry in manifest["BuildIdentities"]
-                      if entry["Info"]["DeviceClass"] == D10.board]
-        if not identities or member not in source.namelist():
-            raise ValueError("missing D10 identity in donor IPSW")
+                      if entry["Info"]["DeviceClass"] in D10.boards]
+        present = {entry["Info"]["DeviceClass"] for entry in identities}
+        if present != set(D10.boards) or member not in source.namelist():
+            raise ValueError("missing D10/D101 identity in donor IPSW")
         for entry in identities:
             c = entry["Manifest"]
             if c["OS"]["Info"]["Path"] != member:
@@ -148,7 +153,7 @@ def package(stock, member, image, kernel, output):
             c["KernelCache"]["Info"]["Path"] = PATCHED_KERNEL_NAME
             c["KernelCache"]["Digest"] = kernel_digest
         manifest["BuildIdentities"] = identities
-        manifest["SupportedProductTypes"] = ["iPhone9,1"]
+        manifest["SupportedProductTypes"] = list(D10_PRODUCTS)
         dest.writestr("BuildManifest.plist", plistlib.dumps(manifest))
         for name in source.namelist():
             if name in {"BuildManifest.plist", member, PATCHED_KERNEL_NAME} or name == "._" + member or name.endswith("/"):
@@ -174,13 +179,14 @@ def check_archive(path):
         try:
             manifest = plistlib.loads(archive.read("BuildManifest.plist"))
             components = [item["Manifest"] for item in manifest["BuildIdentities"]
-                          if item["Info"]["DeviceClass"] == D10.board]
-            if manifest["ProductBuildVersion"] != D10.build or not components or "iPhone9,1" not in manifest.get("SupportedProductTypes", []):
-                raise ValueError("not a 14D27 D10AP IPSW")
+                          if item["Info"]["DeviceClass"] in D10.boards]
+            supported = set(manifest.get("SupportedProductTypes", []))
+            if manifest["ProductBuildVersion"] != D10.build or not components or not (supported & set(D10_PRODUCTS)):
+                raise ValueError("not a 14D27 iPhone 7 IPSW")
             systems = {(item["OS"]["Info"]["Path"], item["OS"]["Digest"]) for item in components}
             kernels = {(item["KernelCache"]["Info"]["Path"], item["KernelCache"]["Digest"]) for item in components}
             if len(systems) != 1 or len(kernels) != 1:
-                raise ValueError("inconsistent D10 identities")
+                raise ValueError("inconsistent D10/D101 identities")
             system, expected_os = systems.pop()
             kernel_path, expected_kernel = kernels.pop()
             with archive.open(system) as src:

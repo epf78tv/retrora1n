@@ -45,7 +45,7 @@ DFU_VID = 0x05AC
 DFU_PID = 0x1227
 PONGO_PID = 0x4141
 CHIP_ID = 0x8010
-BOARD_ID = 8
+BOARDS = {0x08: "iPhone9,1", 0x0C: "iPhone9,3"}
 USB_WATCH_SECONDS = 180
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -187,9 +187,10 @@ def dfu_info(devices=None):
     fields = {k.upper(): v for k, v in re.findall(r"\b(CPID|BDID|ECID):([0-9A-Fa-f]+)\b", serial)}
     if not all(k in fields for k in ("CPID", "BDID", "ECID")):
         raise ValueError("could not read DFU board ID")
-    if (int(fields["CPID"], 16), int(fields["BDID"], 16)) != (CHIP_ID, BOARD_ID):
-        raise ValueError("unsupported device (need iPhone 7 D10AP / iPhone9,1)")
-    return {"pwned": "PWND" in serial.upper(), "ecid": int(fields["ECID"], 16)}
+    cpid, bdid = int(fields["CPID"], 16), int(fields["BDID"], 16)
+    if cpid != CHIP_ID or bdid not in BOARDS:
+        raise ValueError("unsupported device (need iPhone 7 iPhone9,1 or iPhone9,3)")
+    return {"pwned": "PWND" in serial.upper(), "ecid": int(fields["ECID"], 16), "product": BOARDS[bdid]}
 
 def wait_for_dfu(log=None, poll=1.0, timeout=None):
     deadline = None if timeout is None else time.monotonic() + timeout
@@ -382,30 +383,32 @@ def restore(cache, archive, log=None, offline=False, attempts=4):
                     continue
                 raise
             if rc == 0:
-                files = find_boot_files(turdus, ecid=info["ecid"])
+                files = find_boot_files(turdus, ecid=info["ecid"], product=info["product"])
                 log("Restore done.")
                 return files
             if attempt < attempts:
                 log("Restore interrupted. Re-enter DFU to retry...")
     raise ValueError(f"restore failed (log: {log_path})")
 
-def find_boot_files(turdus, ecid=None):
+def find_boot_files(turdus, ecid=None, product=None):
     image4 = Path(turdus) / "image4"
-    suffix = "-iPhone9,1-10.2.1-iBoot.img4"
+    products = (product,) if product else tuple(BOARDS.values())
     groups = {}
-    for iboot in image4.glob("*" + suffix):
-        prefix = iboot.name[:-len(suffix)]
-        sep_im4p = image4 / f"{prefix}-iPhone9,1-10.2.1-SEP.im4p"
-        sep_img4 = image4 / f"{prefix}-iPhone9,1-signed-SEP.img4"
-        if not prefix or not all(p.is_file() and p.stat().st_size > 0 for p in (iboot, sep_im4p, sep_img4)):
-            continue
-        try:
-            number = int(prefix, 10) if prefix.isdecimal() else int(prefix, 16)
-        except ValueError:
-            continue
-        if ecid is not None and number != ecid:
-            continue
-        groups[prefix] = {"iboot": iboot.resolve(), "sep_img4": sep_img4.resolve(), "sep_im4p": sep_im4p.resolve()}
+    for prod in products:
+        suffix = f"-{prod}-10.2.1-iBoot.img4"
+        for iboot in image4.glob("*" + suffix):
+            prefix = iboot.name[:-len(suffix)]
+            sep_im4p = image4 / f"{prefix}-{prod}-10.2.1-SEP.im4p"
+            sep_img4 = image4 / f"{prefix}-{prod}-signed-SEP.img4"
+            if not prefix or not all(p.is_file() and p.stat().st_size > 0 for p in (iboot, sep_im4p, sep_img4)):
+                continue
+            try:
+                number = int(prefix, 10) if prefix.isdecimal() else int(prefix, 16)
+            except ValueError:
+                continue
+            if ecid is not None and number != ecid:
+                continue
+            groups[(prefix, prod)] = {"iboot": iboot.resolve(), "sep_img4": sep_img4.resolve(), "sep_im4p": sep_im4p.resolve()}
     if not groups:
         raise ValueError("missing personalized boot files in inputs/ipsw/turdus/image4 (run Install first)")
     if len(groups) != 1:
@@ -476,7 +479,7 @@ def boot(cache, log=None, offline=False, attempts=5):
                 original_ecid = info["ecid"]
             elif info["ecid"] != original_ecid:
                 raise ValueError("different device connected between attempts")
-            files = find_boot_files(turdus, ecid=original_ecid)
+            files = find_boot_files(turdus, ecid=original_ecid, product=info["product"])
             before = _normal_iphones(_usb_devices())
             log(f"Booting (attempt {attempt}/{attempts})...")
             command = [

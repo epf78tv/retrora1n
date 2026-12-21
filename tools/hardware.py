@@ -108,6 +108,10 @@ def profiles(stage, donor):
     launch["StandardOutPath"] = "/var/log/mtmergeprops.log"
     launch["StandardErrorPath"] = "/var/log/mtmergeprops.log"
     job.write_bytes(plistlib.dumps(launch))
+    bb = stage / JOBS / "com.apple.backboardd.plist"
+    bb_job = plistlib.loads(bb.read_bytes())
+    bb_job.setdefault("EnvironmentVariables", {})["DYLD_INSERT_LIBRARIES"] = "/usr/lib/libSkeuSECompat.dylib"
+    bb.write_bytes(plistlib.dumps(bb_job))
     for name in ("com.apple.CommCenterLite.plist", "com.apple.fairplayd.N41.plist"):
         file = stage / JOBS / name
         info = plistlib.loads(file.read_bytes())
@@ -178,7 +182,8 @@ def runtime(stage, donor, ipsw):
         if aop[25:29] != b"\xd3\0\0\0":
             raise ValueError("Unexpected AOP header")
         (firmware / "aopfw.bundle").write_bytes(aop[25:])
-        (firmware / "homer_D10.im4p").write_bytes(archive.read("Firmware/homer_D10.im4p"))
+        for homer in ("homer_D10.im4p", "homer_D101.im4p"):
+            (firmware / homer).write_bytes(archive.read(f"Firmware/{homer}"))
     relink = Path(__file__).with_name("ondevice") / "macho64_relink.py"
     for program, name, shim in HELPERS:
         target = stage / "usr/libexec" / f"skeuse_{name}10"

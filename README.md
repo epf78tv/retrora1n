@@ -1,6 +1,6 @@
 # retrora1n
 
-Build, install, and tethered-boot iOS 6.1.4 (10B350) on **iPhone 7 (`iPhone9,1` / `D10AP`)**.
+Build, install, and tethered-boot iOS 6.1.4 (10B350) on **iPhone 7 (`iPhone9,1` / `D10AP` and `iPhone9,3` / `D101AP`)**.
 
 Forked from [Skeuse](https://github.com/KiwiOnGit/Skeuse). This is all possible because of KiwiOnGit, thank you!
 
@@ -9,7 +9,7 @@ I made all of the necessary patches and shims for iPhone 7. (Using AI.)
 > **Warning:** Installing erases all data on the phone. Every reboot requires a tethered boot from DFU.
 
 ## Requirements
-- iPhone 7 (`iPhone9,1` / `D10AP`)
+- iPhone 7 (`iPhone9,1` / `D10AP` or `iPhone9,3` / `D101AP`)
 - macOS with Xcode Command Line Tools (`xcrun`, `codesign`, `hdiutil`)
 - Python 3.10+
 - 20 GiB free disk space

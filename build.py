@@ -88,14 +88,14 @@ def build(cache, offline, output):
 def check(path):
     kind = firmware.check_archive(path)
     if kind == "patched":
-        print("D10AP / 14D27 — IPSW OK (patched kernel + rootfs).")
+        print("D10AP/D101AP / 14D27 — IPSW OK (patched kernel + rootfs).")
     else:
-        print("D10AP / 14D27 — stock unpatched kernel (cannot install/boot).")
+        print("D10AP/D101AP / 14D27 — stock unpatched kernel (cannot install/boot).")
     return kind
 
 def confirm_erase(archive):
     print()
-    print("WARNING: ERASES ALL DATA on the connected iPhone 7 (D10AP / iPhone9,1).")
+    print("WARNING: ERASES ALL DATA on the connected iPhone 7 (iPhone9,1 / iPhone9,3).")
     print(f"IPSW: {archive}")
     try:
         answer = input("Type ERASE to continue (Enter cancels): ")

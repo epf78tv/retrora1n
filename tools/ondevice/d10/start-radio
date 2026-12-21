@@ -1,8 +1,12 @@
 #!/bin/sh
 set -eu
-[ "$(/usr/sbin/sysctl -n hw.model)" = D10AP ] || exit 69
+case "$(/usr/sbin/sysctl -n hw.model)" in
+    D10AP)  family=Kristoff; prod=5308f5a2a893cd444946cab7aec4ab2eb4821aeb ;;
+    D101AP) family=Elsa;     prod=a94c45df4cbe703d55f22864d18bdee9982d75ab ;;
+    *) exit 69 ;;
+esac
 root=/usr/share/skeuse-d10-radio
-script=/private/etc/bluetool/5308f5a2a893cd444946cab7aec4ab2eb4821aeb.boot.script
+script=/private/etc/bluetool/$prod.boot.script
 tries=0
 until vendor=$(/usr/libexec/skeuse-radio); do
     tries=$((tries + 1))
@@ -11,6 +15,6 @@ until vendor=$(/usr/libexec/skeuse-radio); do
 done
 case "$vendor" in Murata|USI) ;; *) exit 69 ;; esac
 [ ! -e "$script" ] || [ -L "$script" ] || exit 73
-/bin/ln -s "$root/$vendor.boot" "$script.new.$$"
+/bin/ln -s "$root/$family-$vendor.boot" "$script.new.$$"
 /bin/mv -f "$script.new.$$" "$script"
 exec /bin/launchctl load "$root/jobs"

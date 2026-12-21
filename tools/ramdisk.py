@@ -288,9 +288,9 @@ def extract_var_tar_gz(ipsw_path, out_path, log=None):
         manifest = plistlib.loads(archive.read("BuildManifest.plist"))
         paths = {item["Manifest"]["OS"]["Info"]["Path"]
                  for item in manifest["BuildIdentities"]
-                 if item["Info"]["DeviceClass"] == "d10ap"}
+                 if item["Info"]["DeviceClass"] in ("d10ap", "d101ap")}
         if len(paths) != 1:
-            raise ValueError("missing D10AP OS entry in BuildManifest")
+            raise ValueError("missing D10/D101 OS entry in BuildManifest")
         info = archive.getinfo(paths.pop())
         if info.compress_type == 0:
             with ipsw_path.open("rb") as raw:

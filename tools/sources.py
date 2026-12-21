@@ -34,7 +34,7 @@ def _install_wheels(cache, offline, destination):
     install_cmd = [*pip, "install", "--no-index", "--find-links", str(wheels),
                    "--target", str(destination), *WHEEL_FLAGS]
     if wheels.is_dir() and any(wheels.glob("*.whl")):
-        if subprocess.run(install_cmd).returncode == 0:
+        if subprocess.run(install_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             return
     if offline:
         raise FileNotFoundError(f"missing wheels in {wheels}; run fetch online first")
@@ -44,7 +44,9 @@ def _install_wheels(cache, offline, destination):
 
 def ensure_runtime(cache, offline=False, destination=None):
     destination = Path(destination) if destination is not None else Path(cache) / "runtime"
-    if (destination / ".complete").is_file():
+    tag = f"{sys.implementation.cache_tag}\n"
+    marker = destination / ".complete"
+    if marker.is_file() and marker.read_text() == tag:
         if str(destination) not in sys.path:
             sys.path.insert(0, str(destination))
         return destination
@@ -52,7 +54,7 @@ def ensure_runtime(cache, offline=False, destination=None):
     tmp = Path(tempfile.mkdtemp(prefix=destination.name + ".tmp-", dir=destination.parent))
     try:
         _install_wheels(cache, offline, tmp)
-        (tmp / ".complete").write_text("ok\n")
+        (tmp / ".complete").write_text(tag)
         if destination.exists():
             shutil.rmtree(destination)
         os.replace(tmp, destination)
