@@ -98,7 +98,7 @@ class HfsWriter:
             pos += blocks
 
         recs = self._catalog_records()
-        cat_nodes, cat_info = self._build_btree(recs)
+        cat_nodes = self._build_btree(recs)
         cat_blocks = len(cat_nodes) * NODE // bs
         cat_start = pos
         pos += cat_blocks
@@ -210,7 +210,7 @@ class HfsWriter:
                 leaf_nodes.append(cur)
             cur, used = [], 14 + 2
 
-        for sk, kb, rb in recs:
+        for _sk, kb, rb in recs:
             body = kb + (b"\0" if len(kb) & 1 else b"") + rb
             if len(body) & 1:
                 body += b"\0"
@@ -248,7 +248,6 @@ class HfsWriter:
             for ni, items in enumerate(lv):
                 idx = starts[li] + ni
                 node = bytearray(NODE)
-                kind = 0xFF if li == 0 else 0
                 offs, p = [], 14
                 for kb, body in items:
                     if li > 0:
@@ -278,7 +277,7 @@ class HfsWriter:
         for i, o in enumerate([14, 120, 248, NODE - 8]):
             struct.pack_into(">H", hdr, NODE - 2 * (i + 1), o)
         nodes[0] = bytes(hdr)
-        return nodes, {"depth": depth, "nodes": total_nodes}
+        return nodes
 
     def _volume_header(self, bitmap_blocks, ext_start, cat_start, cat_blocks, next_alloc, files, folders, ctime):
         t = hfs_time(ctime)

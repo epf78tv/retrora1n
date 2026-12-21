@@ -6,6 +6,7 @@ import pty
 import re
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -30,10 +31,15 @@ BINARIES = {
     "turdus_merula": "46403a86c9fc3cbc27fa6758984d8aee40363a13b8071fb7438a27d0a304c460",
 }
 KPF_RAW_SHA384 = "168cb0e99d8684abe7a30e05a9fc9e27096e622fd0238f07f592fd86e21e147c6af997596eeea2a0d41bfb6b67bfdb80"
-KPF_NOOP_SHA256 = "c37c341dc6198480349934cf2d6b2cffe651fba58892f9ebbd0d353f1467f7d8"
+KPF_SHA256 = "c37c341dc6198480349934cf2d6b2cffe651fba58892f9ebbd0d353f1467f7d8"
 KPF_CMD = 0x7134
 KPF_PROLOGUE = bytes.fromhex("ff4304d1")
 KPF_RET = bytes.fromhex("c0035fd6")
+PONGO_RAW_SHA384 = "203ee2b4b8ab310e2c536b790d1e7051e37deaa2f05252aeab97ccef8b457db0ad16d5bb786c09856463e6f3693be0b5"
+PONGO_SHA256 = "6b2ac202b748ec17b588687d2214b327dee92431b85c1c4a5aca198a386c8851"
+PONGO_USB_TBNZ_OFF = 0x4250
+PONGO_USB_TBNZ = bytes.fromhex("88000837")
+ARM64_NOP = bytes.fromhex("1f2003d5")
 BOOTARGS = "debug=0x14e wdt=-1 amfi_get_out_of_my_way=1 cs_enforcement_disable=1 msgbuf=1048576"
 DFU_VID = 0x05AC
 DFU_PID = 0x1227
@@ -104,42 +110,39 @@ def prepare_turdus(cache, offline=False):
             shutil.rmtree(staging, ignore_errors=True)
     return target
 
-def derive_kpf(turdusra1n):
+def _extract_embedded(turdusra1n, sha384, max_bytes):
     import zstandard
     data = Path(turdusra1n).read_bytes()
     for match in re.finditer(re.escape(b"\x28\xb5\x2f\xfd"), data):
         try:
-            raw = zstandard.ZstdDecompressor().decompressobj().decompress(data[match.start():match.start() + 40000])
+            raw = zstandard.ZstdDecompressor().decompressobj().decompress(data[match.start():match.start() + max_bytes])
         except Exception:
             continue
-        if hashlib.sha384(raw).hexdigest() != KPF_RAW_SHA384:
-            continue
-        if raw[KPF_CMD:KPF_CMD + 4] != KPF_PROLOGUE:
-            raise ValueError("unexpected KPF prologue")
-        patched = bytearray(raw)
-        patched[KPF_CMD:KPF_CMD + 4] = KPF_RET
-        result = bytes(patched)
-        if hashlib.sha256(result).hexdigest() != KPF_NOOP_SHA256:
-            raise ValueError("kpf_noop SHA-256 mismatch")
-        return result
-    raise ValueError("KPF module not found in turdusra1n")
+        if hashlib.sha384(raw).hexdigest() == sha384:
+            return raw
+    raise ValueError(f"embedded module {sha384[:16]} not found in turdusra1n")
 
-def ensure_kpf(cache, turdus, log=None):
-    target = Path(cache) / "kpf_noop.bin"
-    if target.is_file() and _sha256(target) == KPF_NOOP_SHA256:
-        return target
-    if log:
-        log("Building kpf_noop.bin...")
-    data = derive_kpf(Path(turdus) / "bin" / "turdusra1n")
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-        tmp.write(data)
-    try:
-        tmp_path.chmod(0o600)
-        os.replace(tmp_path, target)
-    finally:
-        tmp_path.unlink(missing_ok=True)
-    return target
+def build_kpf(turdusra1n):
+    raw = _extract_embedded(turdusra1n, KPF_RAW_SHA384, 40000)
+    if raw[KPF_CMD:KPF_CMD + 4] != KPF_PROLOGUE:
+        raise ValueError("unexpected KPF prologue")
+    patched = bytearray(raw)
+    patched[KPF_CMD:KPF_CMD + 4] = KPF_RET
+    result = bytes(patched)
+    if hashlib.sha256(result).hexdigest() != KPF_SHA256:
+        raise ValueError("KPF SHA-256 mismatch")
+    return result
+
+def build_pongo(turdusra1n):
+    raw = _extract_embedded(turdusra1n, PONGO_RAW_SHA384, 200000)
+    if raw[PONGO_USB_TBNZ_OFF:PONGO_USB_TBNZ_OFF + 4] != PONGO_USB_TBNZ:
+        raise ValueError("unexpected PongoOS usb_teardown branch")
+    patched = bytearray(raw)
+    patched[PONGO_USB_TBNZ_OFF:PONGO_USB_TBNZ_OFF + 4] = ARM64_NOP
+    result = bytes(patched)
+    if hashlib.sha256(result).hexdigest() != PONGO_SHA256:
+        raise ValueError("PongoOS SHA-256 mismatch")
+    return result
 
 def _usb_devices():
     if sys.platform != "darwin":
@@ -191,13 +194,20 @@ def dfu_info(devices=None):
 def wait_for_dfu(log=None, poll=1.0, timeout=None):
     deadline = None if timeout is None else time.monotonic() + timeout
     announced = False
+    noted_rec = False
     while deadline is None or time.monotonic() < deadline:
-        info = dfu_info()
+        devices = _usb_devices()
+        info = dfu_info(devices)
         if info:
             return info
         if not announced and log:
             log("Waiting for DFU...")
             announced = True
+        if not noted_rec and log and any(
+            d.get("idVendor") == DFU_VID and d.get("idProduct") == 0x1281 for d in devices
+        ):
+            log("Device is in Recovery mode — enter DFU.")
+            noted_rec = True
         time.sleep(poll)
     raise ValueError("timed out waiting for DFU")
 
@@ -248,7 +258,10 @@ def run_pty(command, cwd, timeout=300, watch=None, on_line=None, abort_if=None):
             if input_fd is not None and input_fd in ready:
                 typed = os.read(input_fd, 4096)
                 if typed:
-                    os.write(master, typed)
+                    try:
+                        os.write(master, typed)
+                    except OSError:
+                        pass
                 else:
                     input_fd = None
             if master in ready:
@@ -276,9 +289,19 @@ def run_pty(command, cwd, timeout=300, watch=None, on_line=None, abort_if=None):
         return process.wait(), lines
     finally:
         os.close(master)
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
         if process.poll() is None:
-            process.kill()
-            process.wait()
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
 
 def _tee_log(cache, prefix, log):
     folder = Path(cache) / "logs"
@@ -311,51 +334,59 @@ def restore(cache, archive, log=None, offline=False, attempts=4):
     log(f"Log: {log_path}")
     log(f"IPSW: {archive.name} ({archive.stat().st_size} bytes, sha256={_sha256(archive)[:16]})")
     log(dfu_instructions())
-    for attempt in range(1, attempts + 1):
-        info = wait_for_dfu(log)
-        if not info["pwned"]:
-            log("Entering pwned DFU...")
-            rc, _ = run_pty([turdus / "bin" / "turdusra1n", "-D"], turdus, timeout=240, on_line=log)
-            if rc != 0:
+    with tempfile.TemporaryDirectory(prefix="retrora1n-") as tmpdir:
+        pongo = Path(tmpdir) / "pongo.bin"
+        pongo.write_bytes(build_pongo(turdus / "bin" / "turdusra1n"))
+        for attempt in range(1, attempts + 1):
+            info = wait_for_dfu(log)
+            if not info["pwned"]:
+                log("Entering pwned DFU...")
+                try:
+                    rc, _ = run_pty([turdus / "bin" / "turdusra1n", "-D"], turdus, timeout=240, on_line=log)
+                except TimeoutError as exc:
+                    log(str(exc))
+                    rc = 1
+                if rc != 0:
+                    if attempt < attempts:
+                        log("pwned DFU failed. Re-enter DFU to retry...")
+                        continue
+                    raise ValueError(f"pwned DFU failed (log: {log_path})")
+            state = {"pick": False, "yes": 0, "stall_at": None, "limit": 0}
+
+            def watch(line, master, process):
+                if not state["pick"] and re.match(r"\s*\[1\]\s", line):
+                    state["pick"] = True
+                    os.write(master, b"1\n")
+                if state["yes"] < 2 and "YES" in line and re.search(r"type|enter|confirm|continue", line, re.I):
+                    state["yes"] += 1
+                    os.write(master, b"YES\n")
+                if line == "Booting":
+                    state["stall_at"], state["limit"] = time.monotonic(), 35
+                elif line == "Waiting for device to enter restore mode...":
+                    state["stall_at"], state["limit"] = time.monotonic(), 45
+                elif state["stall_at"] is not None and line != "Waiting for device to disconnect...":
+                    state["stall_at"] = None
+
+            def stalled():
+                return state["stall_at"] is not None and (time.monotonic() - state["stall_at"] > state["limit"])
+
+            log(f"Restoring iOS 6.1.4 (attempt {attempt}/{attempts})...")
+            try:
+                rc, _ = run_pty([turdus / "bin" / "turdus_merula", "-o", "-P", "-d",
+                                 "--override-pongo", pongo, str(archive.resolve())],
+                                turdus, timeout=7200, watch=watch, on_line=log, abort_if=stalled)
+            except TimeoutError as exc:
+                log(str(exc))
                 if attempt < attempts:
-                    log("pwned DFU failed. Re-enter DFU to retry...")
+                    log("Re-enter DFU to retry restore...")
                     continue
-                raise ValueError(f"pwned DFU failed (log: {log_path})")
-        state = {"pick": False, "yes": 0, "stall_at": None, "limit": 0}
-
-        def watch(line, master, process):
-            if not state["pick"] and re.match(r"\s*\[1\]\s", line):
-                state["pick"] = True
-                os.write(master, b"1\n")
-            if state["yes"] < 2 and "YES" in line and re.search(r"type|enter|confirm|continue", line, re.I):
-                state["yes"] += 1
-                os.write(master, b"YES\n")
-            if line == "Booting":
-                state["stall_at"], state["limit"] = time.monotonic(), 35
-            elif line == "Waiting for device to enter restore mode...":
-                state["stall_at"], state["limit"] = time.monotonic(), 45
-            elif state["stall_at"] is not None and line != "Waiting for device to disconnect...":
-                state["stall_at"] = None
-
-        def stalled():
-            return state["stall_at"] is not None and (time.monotonic() - state["stall_at"] > state["limit"])
-
-        log(f"Restoring iOS 6.1.4 (attempt {attempt}/{attempts})...")
-        try:
-            rc, _ = run_pty([turdus / "bin" / "turdus_merula", "-o", "-P", "-d", str(archive.resolve())],
-                            turdus, timeout=7200, watch=watch, on_line=log, abort_if=stalled)
-        except TimeoutError as exc:
-            log(str(exc))
+                raise
+            if rc == 0:
+                files = find_boot_files(turdus, ecid=info["ecid"])
+                log("Restore done.")
+                return files
             if attempt < attempts:
-                log("Re-enter DFU to retry restore...")
-                continue
-            raise
-        if rc == 0:
-            files = find_boot_files(turdus, ecid=info["ecid"])
-            log("Restore done.")
-            return files
-        if attempt < attempts:
-            log("Restore interrupted. Re-enter DFU to retry...")
+                log("Restore interrupted. Re-enter DFU to retry...")
     raise ValueError(f"restore failed (log: {log_path})")
 
 def find_boot_files(turdus, ecid=None):
@@ -386,11 +417,13 @@ def _normal_iphones(devices):
     for d in devices:
         if d.get("idVendor") != DFU_VID:
             continue
-        if str(d.get("USB Product Name", "")).strip().lower() != "iphone":
+        pid = d.get("idProduct")
+        if not isinstance(pid, int) or pid in (DFU_PID, 0x1281, PONGO_PID, 0x1338):
             continue
-        if d.get("idProduct") in (DFU_PID, 0x1281, PONGO_PID, 0x1338):
+        name = str(d.get("USB Product Name", "")).strip().lower()
+        if name not in ("iphone", "ipod", "ipod touch") and not (0x1290 <= pid <= 0x12af):
             continue
-        found.add((d.get("idProduct"), str(d.get("USB Serial Number", "")),
+        found.add((pid, str(d.get("USB Serial Number", "")),
                    str(d.get("locationID", d.get("IORegistryEntryLocation", "")))))
     return found
 
@@ -415,51 +448,66 @@ def _wait_for_normal_usb(before, log, timeout=USB_WATCH_SECONDS):
         ):
             log("Dropped to DFU/Recovery.")
             return False
-        if time.monotonic() - started > 35 and any(
+        if time.monotonic() - started > 20 and any(
             d.get("idVendor") == DFU_VID and d.get("idProduct") == PONGO_PID for d in devices
         ):
-            log("PongoOS stalled (>35s after bootux). Re-enter DFU to retry.")
+            log("PongoOS stalled (>20s after bootux). Re-enter DFU to retry.")
             return False
         time.sleep(2)
     log("Timed out waiting for iPhone USB.")
     return False
 
-def boot(cache, log=None, offline=False, attempts=3):
+def boot(cache, log=None, offline=False, attempts=5):
     log = log or (lambda line: None)
     cache = Path(cache).resolve()
     turdus = prepare_turdus(cache, offline)
     log, log_path = _tee_log(cache, "boot", log)
     log(f"Log: {log_path}")
     log(dfu_instructions())
-    kpf = ensure_kpf(cache, turdus, log)
-    original_ecid = None
-    for attempt in range(1, attempts + 1):
-        info = wait_for_dfu(log, timeout=120)
-        if original_ecid is None:
-            original_ecid = info["ecid"]
-        elif info["ecid"] != original_ecid:
-            raise ValueError("different device connected between attempts")
-        files = find_boot_files(turdus, ecid=original_ecid)
-        before = _normal_iphones(_usb_devices())
-        log(f"Booting (attempt {attempt}/{attempts})...")
-        command = [
-            turdus / "bin" / "turdusra1n",
-            "-t", files["iboot"], "-i", files["sep_img4"], "-p", files["sep_im4p"],
-            "-K", kpf, "-V", "-e", BOOTARGS,
-        ]
-        try:
-            rc, lines = run_pty(command, turdus, timeout=180, on_line=log)
-        except TimeoutError as exc:
-            rc, lines = None, []
-            log(str(exc))
-        sent_boot = any(re.search(r"\bSent\s+bootux\b", line, re.I) for line in lines)
-        if sent_boot or rc == 0:
-            if _wait_for_normal_usb(before, log):
-                return files
+    with tempfile.TemporaryDirectory(prefix="retrora1n-") as tmpdir:
+        kpf = Path(tmpdir) / "kpf.bin"
+        pongo = Path(tmpdir) / "pongo.bin"
+        kpf.write_bytes(build_kpf(turdus / "bin" / "turdusra1n"))
+        pongo.write_bytes(build_pongo(turdus / "bin" / "turdusra1n"))
+        original_ecid = None
+        for attempt in range(1, attempts + 1):
+            info = wait_for_dfu(log, timeout=120)
+            if original_ecid is None:
+                original_ecid = info["ecid"]
+            elif info["ecid"] != original_ecid:
+                raise ValueError("different device connected between attempts")
+            files = find_boot_files(turdus, ecid=original_ecid)
+            before = _normal_iphones(_usb_devices())
+            log(f"Booting (attempt {attempt}/{attempts})...")
+            command = [
+                turdus / "bin" / "turdusra1n",
+                "-t", files["iboot"], "-i", files["sep_img4"], "-p", files["sep_im4p"],
+                "-k", pongo, "-K", kpf, "-V", "-e", BOOTARGS,
+            ]
+            pwn_at = [None]
+
+            def watch(line, _master, _proc):
+                if "Sent pwn_seprom msg" in line:
+                    pwn_at[0] = time.monotonic()
+                elif "Sent kpf_tethered" in line or "Sent bootux" in line:
+                    pwn_at[0] = None
+
+            def stalled():
+                return pwn_at[0] is not None and (time.monotonic() - pwn_at[0] > 65)
+
+            try:
+                _, lines = run_pty(command, turdus, timeout=180, watch=watch, on_line=log, abort_if=stalled)
+            except TimeoutError as exc:
+                lines = []
+                log(str(exc))
+            sent_boot = any(re.search(r"\bSent\s+bootux\b", line, re.I) for line in lines)
+            if sent_boot:
+                if _wait_for_normal_usb(before, log):
+                    return files
+                if attempt < attempts:
+                    log("Re-enter DFU for next attempt...")
+                    continue
+                raise ValueError(f"boot failed (log: {log_path})")
             if attempt < attempts:
-                log("Re-enter DFU for next attempt...")
-                continue
-            raise ValueError(f"boot failed (log: {log_path})")
-        if attempt < attempts:
-            log("Failed before bootux. Re-enter DFU...")
+                log("Failed before bootux. Re-enter DFU...")
     raise ValueError(f"boot failed (log: {log_path})")

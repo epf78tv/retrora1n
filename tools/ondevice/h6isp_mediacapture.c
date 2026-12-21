@@ -2138,7 +2138,7 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     return 0;
 }
 
-static OSStatus h6_stream_invalidate(CMBaseObjectRef obj) {
+__attribute__((unused)) static OSStatus h6_stream_invalidate(CMBaseObjectRef obj) {
     H6Stream *st = (H6Stream *)p_CMBaseObjectGetDerivedStorage(obj);
     if (!st) return 0;
     h6log("[h6isp] Stream[%u] Invalidate\n", st->channel);
@@ -2371,7 +2371,7 @@ static void h6_device_shutdown_isp(H6Device *dev) {
 }
 #endif
 
-static OSStatus h6_device_invalidate(CMBaseObjectRef obj) {
+__attribute__((unused)) static OSStatus h6_device_invalidate(CMBaseObjectRef obj) {
     H6Device *dev = (H6Device *)p_CMBaseObjectGetDerivedStorage(obj);
     if (!dev) return 0;
     h6log("[h6isp] Device Invalidate\n");

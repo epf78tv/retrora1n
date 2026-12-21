@@ -11,8 +11,15 @@
 		<string>100</string>
 		<string>0</string>
 	</array>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
 	<key>StandardErrorPath</key>
 	<string>/var/log/skeuse_homebtn.log</string>
 	<key>StandardOutPath</key>

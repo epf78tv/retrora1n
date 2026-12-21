@@ -19,7 +19,7 @@ static int sk_off(const char *path) { return access(path, F_OK) == 0; }
 
 static unsigned long imp_beginBGTaskWithName(id self, SEL cmd, id name, void *handler) {
     (void)cmd; (void)name;
-    return ((unsigned long (*)(id, SEL, void *))p_msg)(self, p_sel("beginBackgroundTaskWithExpirationHandler:"), handler);
+    return ((unsigned long (*)(id, SEL, void *))(void *)p_msg)(self, p_sel("beginBackgroundTaskWithExpirationHandler:"), handler);
 }
 struct sk_range { uint32_t loc, len; };
 static unsigned char imp_containsString(id self, SEL cmd, id str) {
@@ -81,9 +81,9 @@ static void sk_log_line(const char *line) {
 }
 static const char *sk_str(id obj, const char *selname) {
     if (!obj || !p_msg || !p_sel) return "";
-    id s = ((id (*)(id, SEL))p_msg)(obj, p_sel(selname));
+    id s = ((id (*)(id, SEL))(void *)p_msg)(obj, p_sel(selname));
     if (!s) return "";
-    const char *u = ((const char *(*)(id, SEL))p_msg)(s, p_sel("UTF8String"));
+    const char *u = ((const char *(*)(id, SEL))(void *)p_msg)(s, p_sel("UTF8String"));
     return u ? u : "";
 }
 static void my_objc_exception_throw(id exc) {

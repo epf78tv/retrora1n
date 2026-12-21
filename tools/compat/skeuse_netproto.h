@@ -87,7 +87,7 @@ static void bput(buf_t *b, const char *fmt, ...) {
     }
 }
 
-static void bput_xml(buf_t *b, const char *s) {
+__attribute__((unused)) static void bput_xml(buf_t *b, const char *s) {
     for (; s && *s; s++) {
         switch (*s) {
         case '&': bput(b, "&amp;"); break;
@@ -100,7 +100,7 @@ static void bput_xml(buf_t *b, const char *s) {
     }
 }
 
-static const void *jget(const void *d, const char *key) {
+__attribute__((unused)) static const void *jget(const void *d, const char *key) {
     if (!d || CFGetTypeID(d) != C.DictType()) return NULL;
     CFStringRef k = C.StrCreate(NULL, key, kCFStringEncodingUTF8);
     if (!k) return NULL;
@@ -108,16 +108,16 @@ static const void *jget(const void *d, const char *key) {
     CFRelease(k);
     return v;
 }
-static const void *jidx(const void *a, CFIndex i) {
+__attribute__((unused)) static const void *jidx(const void *a, CFIndex i) {
     if (!a || CFGetTypeID(a) != C.ArrType() || i < 0 || i >= C.ArrCount(a)) return NULL;
     return C.ArrGet(a, i);
 }
 __attribute__((unused)) static CFIndex jcount(const void *a) { return a && CFGetTypeID(a) == C.ArrType() ? C.ArrCount(a) : 0; }
-static int jnum(const void *n, double *out) {
+__attribute__((unused)) static int jnum(const void *n, double *out) {
     if (!n || CFGetTypeID(n) != C.NumType()) return 0;
     return C.NumGet(n, kCFNumberDoubleType, out);
 }
-static int jstr(const void *s, char *out, size_t cap) {
+__attribute__((unused)) static int jstr(const void *s, char *out, size_t cap) {
     out[0] = 0;
     if (!s || CFGetTypeID(s) != C.StrType()) return 0;
     return C.StrGetC(s, out, (CFIndex)cap, kCFStringEncodingUTF8);
@@ -207,7 +207,7 @@ static int tlsd_get(const char *url, const char *ua, long *status, long *err, CF
 }
 static int np_tlsd_beacon(const char *url, long *st, long *er, CFDataRef *od) { return tlsd_get(url, "skeuse-trace", st, er, od); }
 
-static CFTypeRef fetch_json(const char *url, int browser_ua) {
+__attribute__((unused)) static CFTypeRef fetch_json(const char *url, int browser_ua) {
     { long st, er; CFDataRef d;
       if (tlsd_get(url, browser_ua ? "Mozilla/5.0 (iPhone; CPU iPhone OS 6_1_4 like Mac OS X)" : "", &st, &er, &d)) {
           if (st == 200 && d) {
@@ -249,7 +249,7 @@ static CFTypeRef fetch_json(const char *url, int browser_ua) {
     return obj ? (CFTypeRef)MSG0(id, obj, "retain") : NULL;
 }
 
-static void url_escape(const char *in, char *out, size_t cap) {
+__attribute__((unused)) static void url_escape(const char *in, char *out, size_t cap) {
     out[0] = 0;
     CFStringRef s = C.StrCreate(NULL, in, kCFStringEncodingUTF8);
     CFStringRef e = s ? C.Escape(NULL, s, NULL, NS_ESC, kCFStringEncodingUTF8) : NULL;
@@ -257,7 +257,7 @@ static void url_escape(const char *in, char *out, size_t cap) {
     if (s) CFRelease(s);
 }
 
-static int np_url_is(id request, CFStringRef host, CFStringRef path) {
+__attribute__((unused)) static int np_url_is(id request, CFStringRef host, CFStringRef path) {
     id url = request ? MSG0(id, request, "URL") : NULL;
     if (!url) return 0;
     CFStringRef h = C.URLHost(url), p = h ? C.URLPath(url) : NULL;
@@ -268,7 +268,7 @@ static int np_url_is(id request, CFStringRef host, CFStringRef path) {
     return ok;
 }
 
-static char *np_query_param(id request, const char *name) {
+__attribute__((unused)) static char *np_query_param(id request, const char *name) {
     id url = request ? MSG0(id, request, "URL") : NULL;
     CFStringRef raw = url ? C.URLQuery(url, NULL) : NULL;
     char *out = NULL;
@@ -454,7 +454,7 @@ static int np_setup(const char *const *procs, const char *off_path) {
     int (*open_)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
     if (!open_) return 0;
     extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
-    const char *enh_key = !strncmp(NP_NAME, "skeuse_", 7) ? NP_NAME + 7 : NP_NAME;
+    const char *enh_key = !strncmp(NP_NAME, "skeuse_", 7) ? &NP_NAME[7] : NP_NAME;
     if (skeuse_enh_disabled(enh_key, off_path)) return 0;
 
     static const struct { void **p; const char *n; } sym[] = {

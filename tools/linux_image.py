@@ -16,7 +16,9 @@ def fill(w, tars, overrides=None, log=print):
     for path, prefix in tars:
         tf = tarfile.open(path)
         held.append(tf)
+        by_name = {}
         for m in tf:
+            by_name[m.name] = m
             n = _norm(m.name, prefix)
             perm = m.mode & 0o7777
             if m.isdir():
@@ -28,12 +30,7 @@ def fill(w, tars, overrides=None, log=print):
                     data = overrides[n]
                     w.add(n, "f", stat.S_IFREG | perm, m.uid, m.gid, m.mtime, size=len(data), src=(lambda d=data: io.BytesIO(d)))
                     continue
-                if m.islnk():
-
-                    tgt = tf.getmember(m.linkname) if m.linkname in tf.getnames() else None
-                    mm = tgt if tgt is not None else m
-                else:
-                    mm = m
+                mm = by_name.get(m.linkname, m) if m.islnk() else m
                 w.add(n, "f", stat.S_IFREG | perm, m.uid, m.gid, m.mtime, size=mm.size,
                       src=(lambda t=tf, x=mm: t.extractfile(x)))
             else:

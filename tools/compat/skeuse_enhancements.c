@@ -77,7 +77,7 @@ static void *skeuse_prefs_specifiers(void *self, void *sel) {
             rel(plist_name);
             if (specs) {
                 typedef void *(*msg_ret_fn)(void *, void *);
-                ((msg_ret_fn)msg)(specs, reg_sel("retain"));
+                ((msg_ret_fn)(void *)msg)(specs, reg_sel("retain"));
                 write_iv(self, iv, specs);
             }
         }

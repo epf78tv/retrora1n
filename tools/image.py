@@ -48,14 +48,19 @@ PARTS = [("Protective Master Boot Record (MBR : 0)", 0, 1, "gpt"), ("GPT Header 
 def build_os_dmg(workdir, out_dmg, flash):
     import dmgio, hfswriter, linux_image
     raw = os.path.join(workdir, "os.raw.dmg")
-    with open(raw, "wb") as f:
-        f.truncate(TOTAL_SECTORS * 512)
-        write_gpt(f)
-    with open(raw, "r+b") as f:
-        w = hfswriter.HfsWriter(f, HFS_START * 512, HFS_SECTORS * 512, "SkeuSE_Root")
-        held = linux_image.fill(w, [(f"{flash}/root.tar", ""), (f"{flash}/data.tar", "private/var")], overrides={"private/etc/fstab": FSTAB})
-        print("volume:", w.finish())
-        for t in held:
-            t.close()
-    dmgio.write_udzo(raw, out_dmg, PARTS)
-    os.remove(raw)
+    try:
+        with open(raw, "wb") as f:
+            f.truncate(TOTAL_SECTORS * 512)
+            write_gpt(f)
+        with open(raw, "r+b") as f:
+            w = hfswriter.HfsWriter(f, HFS_START * 512, HFS_SECTORS * 512, "SkeuSE_Root")
+            held = linux_image.fill(w, [(f"{flash}/root.tar", ""), (f"{flash}/data.tar", "private/var")], overrides={"private/etc/fstab": FSTAB})
+            try:
+                print("volume:", w.finish())
+            finally:
+                for t in held:
+                    t.close()
+        dmgio.write_udzo(raw, out_dmg, PARTS)
+    finally:
+        if os.path.exists(raw):
+            os.remove(raw)

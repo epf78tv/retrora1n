@@ -9,5 +9,5 @@ exports:
                _dispatch_release, _dispatch_set_target_queue, _dlopen, _dlsym, _free, _malloc, _memcpy, _sinf, _cosf, _strlcpy, _strlcat,
                _pthread_create, _pthread_detach, _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_once, _read, _setsockopt, _socket, _strcmp, _strncpy,
                _strlen, _usleep, _write, dyld_stub_binder,
-               __dyld_image_count, __dyld_get_image_header, __dyld_get_image_name, __dyld_register_func_for_add_image, _syslog, _strstr, _memcmp, ___memcpy_chk, _memset, _strchr, _strdup, _strncmp, _getaddrinfo, _getprogname, _inet_ntop, _snprintf, _recv, _dlerror, _dup2, _setenv, _host_info, _access, _getenv, _getpid, _closedir, _atexit, _stat, _time, _open, _snprintf, _opendir, _qsort, _readdir, _sleep, _strcasecmp, _strcasestr, _strndup, _strrchr, _unlink ]
+               __dyld_image_count, __dyld_get_image_header, __dyld_get_image_name, __dyld_register_func_for_add_image, _syslog, _strstr, _memcmp, ___memcpy_chk, _memset, _strchr, _strdup, _strncmp, _getaddrinfo, _getprogname, _inet_ntop, _snprintf, _recv, _dlerror, _dup2, _setenv, _host_info, _access, _getenv, _getpid, _closedir, _atexit, _stat, _time, _open, _opendir, _qsort, _readdir, _sleep, _strcasecmp, _strcasestr, _strndup, _strrchr, _unlink ]
 ...

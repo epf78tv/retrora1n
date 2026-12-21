@@ -33,7 +33,8 @@ def mounted(dmg, *, owners):
         try:
             yield mount
         finally:
-            subprocess.run(["hdiutil", "detach", mount], check=True)
+            if subprocess.run(["hdiutil", "detach", mount]).returncode != 0:
+                subprocess.run(["hdiutil", "detach", "-force", mount])
     finally:
         if not mount.is_mount():
             mount.rmdir()
@@ -134,8 +135,7 @@ def fetch(cache, offline=False):
     with tempfile.TemporaryDirectory() as folder:
         sources.prepare(cache, offline, Path(folder) / "dependencies")
     sources.ensure_runtime(cache, offline)
-    turdus = device.prepare_turdus(cache, offline)
-    device.ensure_kpf(cache, turdus, print)
+    device.prepare_turdus(cache, offline)
     ramdisk.prepare_kit(cache, offline, print)
     print("Cache ready.")
 

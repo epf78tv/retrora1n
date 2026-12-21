@@ -99,9 +99,6 @@ static void *w_nsurlconn_init(void *self, void *cmd, void *req, void *del) {
                 void *body = m0(req, selReg("HTTPBody"));
                 unsigned long blen = body ? m_len(body, selReg("length")) : 0;
                 void *hdrs = m0(req, selReg("allHTTPHeaderFields"));
-                void *keys = hdrs ? m0(hdrs, selReg("allKeys")) : NULL;
-                void *kdesc = keys ? m0(keys, selReg("description")) : NULL;
-                const char *ks = kdesc ? m_utf8(kdesc, selReg("UTF8String")) : "(null)";
                 void *(*getCls)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
                 void *nsCls = getCls ? getCls("NSString") : NULL;
                 void *(*m_str)(void *, void *, const char *) = (void *(*)(void *, void *, const char *))msg;

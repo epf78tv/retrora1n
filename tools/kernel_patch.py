@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""
-Skeuse A10 (T8010 / iPhone 7 d10 / d101) iOS 10.2.1 (14D27) Kernelcache Patcher.
-Ports the complete verified Skeuse v1.2.0 + p30 iOS 6.1.4 compatibility patch set
-from A9 (S8003 n69) to A10 (T8010 d10/d101), preserving the 28-byte FAT Mach-O header.
-
-Every stock word and every code cave is verified before patching so any mismatch
-fails loudly rather than silently corrupting the kernelcache.
-
-Usage:
-  python3 tools/kernel_patch.py <d10_stock.raw> <d10_skeuse.raw>
-
-Uses the Xcode command-line assembler (xcrun clang) and reads the __text
-section from the resulting Mach-O object directly; no Homebrew or MacPorts
-LLVM installation is required.
-"""
 import argparse
 import os
 import re
@@ -43,7 +28,7 @@ def _macho_text(data):
             section = offset + 72
             for _ in range(nsects):
                 sectname = data[section:section + 16].split(b"\0", 1)[0]
-                addr, length, fileoff = struct.unpack_from("<QQI", data, section + 32)
+                _addr, length, fileoff = struct.unpack_from("<QQI", data, section + 32)
                 if sectname == b"__text":
                     if length % 4 or fileoff + length > len(data):
                         raise ValueError("Malformed Mach-O __text section")
@@ -101,10 +86,10 @@ class K:
         return self.fat_prefix + bytes(self.b) + self.fat_suffix
 
     def fo(self, va: int) -> int:
-        for name, vm, vs, fo, fs in self.segs:
+        for name, vm, vs, fo, _fs in self.segs:
             if name != "__TEXT" and vm <= va < vm + vs:
                 return fo + (va - vm)
-        for name, vm, vs, fo, fs in self.segs:
+        for _name, vm, vs, fo, _fs in self.segs:
             if vm <= va < vm + vs:
                 return fo + (va - vm)
         raise ValueError(f"VA {va:#x} not mapped")
@@ -1516,7 +1501,7 @@ def apply_d10(k: K):
     print(f"  __PLK_TEXT_EXEC cave used: {px_cave.cur - 0xfffffff006e28800:#x} / {0xfffffff006e2c000 - 0xfffffff006e28800:#x}")
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("input", help="Stock decrypted d10_stock.raw (with or without FAT header)")
     ap.add_argument("output", help="Output patched d10_skeuse.raw")
     a = ap.parse_args()

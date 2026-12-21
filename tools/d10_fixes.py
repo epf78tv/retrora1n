@@ -101,21 +101,25 @@ def _file_sha256(path):
             digest.update(block)
     return digest.hexdigest()
 
+def _read_mappings(stream):
+    header = stream.read(0x100)
+    if not header.startswith(b"dyld_v1   arm64"):
+        raise ValueError("not an arm64 dyld shared cache")
+    mapping_offset, mapping_count = struct.unpack_from("<II", header, 0x10)
+    stream.seek(mapping_offset)
+    mappings = [struct.unpack("<QQQII", stream.read(32)) for _ in range(mapping_count)]
+
+    def file_offset(address):
+        for base, size, offset, _, _ in mappings:
+            if base <= address < base + size:
+                return offset + address - base
+        raise ValueError(f"0x{address:x} is not mapped in the cache")
+
+    return header, file_offset
+
 def arm64_cache_state(path):
     with Path(path).open("rb") as stream:
-        header = stream.read(0x100)
-        if not header.startswith(b"dyld_v1   arm64"):
-            raise ValueError("not an arm64 dyld shared cache")
-        mapping_offset, mapping_count = struct.unpack_from("<II", header, 0x10)
-        stream.seek(mapping_offset)
-        mappings = [struct.unpack("<QQQII", stream.read(32)) for _ in range(mapping_count)]
-
-        def file_offset(address):
-            for base, size, offset, _, _ in mappings:
-                if base <= address < base + size:
-                    return offset + address - base
-            raise ValueError(f"0x{address:x} is not mapped in the cache")
-
+        _, file_offset = _read_mappings(stream)
         states = set()
         for address, original, replacement in ARM64_XPC_PATCHES:
             stream.seek(file_offset(address))
@@ -142,16 +146,7 @@ def patch_arm64_cache(path, expected_sha256=None):
     if state != "unpatched":
         raise ValueError(f"Unexpected arm64 dyld cache state: {state}")
     with path.open("r+b") as stream:
-        header = stream.read(0x100)
-        mapping_offset, mapping_count = struct.unpack_from("<II", header, 0x10)
-        stream.seek(mapping_offset)
-        mappings = [struct.unpack("<QQQII", stream.read(32)) for _ in range(mapping_count)]
-
-        def file_offset(address):
-            for base, size, offset, _, _ in mappings:
-                if base <= address < base + size:
-                    return offset + address - base
-            raise ValueError(f"0x{address:x} is not mapped in the cache")
+        header, file_offset = _read_mappings(stream)
 
         word_changes = {}
         for address, original, replacement in ARM64_XPC_PATCHES:
@@ -170,7 +165,7 @@ def patch_arm64_cache(path, expected_sha256=None):
         changes = dict(word_changes)
         word_offsets = sorted(word_changes)
         for index in range(_be32(superblob, 8)):
-            blob_type, blob_offset = struct.unpack_from(">II", superblob, 12 + index * 8)
+            _blob_type, blob_offset = struct.unpack_from(">II", superblob, 12 + index * 8)
             if _be32(superblob, blob_offset) != 0xFADE0C02:
                 continue
             cd = blob_offset

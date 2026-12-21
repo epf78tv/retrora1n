@@ -85,7 +85,7 @@ while true; do
         ;;
       2)
         select_archive || continue
-        if [ "$OUT" = "$DEFAULT_OUT" ] && [ ! -e "$OUT" ]; then
+        if [ "$OUT" = "$DEFAULT_OUT" ] && [ ! -e "$OUT" ] && [ ! -L "$OUT" ]; then
             echo "No IPSW yet, building first..."
             python3 -B build.py build
             last=$?

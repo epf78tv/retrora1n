@@ -463,7 +463,7 @@ def rebuild_var(cache, ipsw_path, offline=False, log=None):
                 )
             if out.strip():
                 log(out.strip()[-400:])
-            if "TAR_RC=0" not in out:
+            if "TAR_RC=0" not in out or rc != 0:
                 raise ValueError("failed extracting /private/var")
 
             rc, out = _run_ssh(
@@ -486,19 +486,30 @@ def rebuild_var(cache, ipsw_path, offline=False, log=None):
                 pass
             time.sleep(3)
         finally:
-            done.set()
             try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
+                os.write(master, b"9\n")
+            except OSError:
                 pass
             try:
-                proc.wait(timeout=3)
+                proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                proc.wait()
+                pass
+            done.set()
             os.close(master)
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                if proc.poll() is not None:
+                    break
+                try:
+                    os.killpg(proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                try:
+                    proc.send_signal(sig)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
             for stale in kit.glob("tmp*"):
                 shutil.rmtree(stale, ignore_errors=True)

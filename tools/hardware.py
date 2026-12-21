@@ -136,12 +136,10 @@ def profiles(stage, donor):
     (stage / "Library/Audio/Tunings/D101").symlink_to("D10")
     replace_board(stage / (CACHE + "armv7s"), (0x0165CC5E, 0x017770E1))
 
-def relink_helper(source, target, shim=None, relink_script=None):
+def relink_helper(source, target, shim, relink_script):
     source, target = Path(source), Path(target)
     shutil.copyfile(source, target)
     target.chmod(0o755)
-    if relink_script is None:
-        relink_script = Path(__file__).with_name("ondevice") / "macho64_relink.py"
     with tempfile.TemporaryDirectory() as folder:
         entitlements = Path(folder) / "entitlements.plist"
         inspected = subprocess.run(

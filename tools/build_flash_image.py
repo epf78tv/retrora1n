@@ -40,7 +40,7 @@ class Owners:
                 return 0, 0, None
             p = os.path.dirname(p)
 
-def add_tree(tf, src, stock_prefix, owners, skip_prefixes=(), counts=None, overlay=None):
+def add_tree(tf, src, stock_prefix, owners, skip_prefixes=(), overlay=None):
     from staging import device_path
     inodes = {}
     for dirpath, dirnames, filenames in os.walk(src):
@@ -97,8 +97,6 @@ def add_tree(tf, src, stock_prefix, owners, skip_prefixes=(), counts=None, overl
                     tf.addfile(ti, f)
             else:
                 tf.addfile(ti)
-            if counts is not None:
-                counts[(uid, gid)] = counts.get((uid, gid), 0) + 1
     if overlay is not None:
         overlay.append(tf)
 
