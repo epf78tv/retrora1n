@@ -19,6 +19,7 @@ I made all of the necessary patches and shims for iPhone 7. (Using AI.)
 - Baseband will be added eventually, probably supporting 4G/VoLTE via a shim or modification.
 
 ## Usage
+Download using the green "Code" button in the repo to download the code zip and extract it.
 Double-click **retrora1n.command**:
 - Press **1** to build and verify the custom IPSW.
 - Press **2** to install (put the phone in DFU when prompted).
