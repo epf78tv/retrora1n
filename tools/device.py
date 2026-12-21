@@ -147,7 +147,7 @@ def build_pongo(turdusra1n):
 def _usb_devices():
     if sys.platform != "darwin":
         raise ValueError("macOS required")
-    devices, seen = [], set()
+    devices = {}
     for classname in ("IOUSBHostDevice", "IOUSBDevice"):
         result = subprocess.run(
             ["/usr/sbin/ioreg", "-a", "-r", "-c", classname, "-d", "1"],
@@ -166,31 +166,47 @@ def _usb_devices():
         for item in parsed:
             if not isinstance(item, dict):
                 continue
-            key = item.get("IORegistryEntryID") or (
-                item.get("idVendor"), item.get("idProduct"),
-                item.get("USB Serial Number"), item.get("IORegistryEntryLocation"),
+            loc = item.get("locationID")
+            if loc is None:
+                loc = item.get("IORegistryEntryLocation")
+            key = (item.get("idVendor"), item.get("idProduct"), loc) if loc is not None else (
+                item.get("idVendor"), item.get("idProduct"), item.get("USB Serial Number"), item.get("IORegistryEntryID"),
             )
-            if key in seen:
-                continue
-            seen.add(key)
-            devices.append(item)
-    return devices
+            if key in devices:
+                for field in ("USB Serial Number", "USB Product Name"):
+                    if not devices[key].get(field) and item.get(field):
+                        devices[key][field] = item[field]
+            else:
+                devices[key] = dict(item)
+    return list(devices.values())
 
 def dfu_info(devices=None):
     devices = _usb_devices() if devices is None else devices
     found = [d for d in devices if d.get("idVendor") == DFU_VID and d.get("idProduct") == DFU_PID]
     if not found:
         return None
-    if len(found) > 1:
-        raise ValueError("multiple DFU devices connected; connect only the iPhone 7")
-    serial = str(found[0].get("USB Serial Number", ""))
-    fields = {k.upper(): v for k, v in re.findall(r"\b(CPID|BDID|ECID):([0-9A-Fa-f]+)\b", serial)}
-    if not all(k in fields for k in ("CPID", "BDID", "ECID")):
+    by_ecid = {}
+    for d in found:
+        serial = str(d.get("USB Serial Number", ""))
+        fields = {k.upper(): v for k, v in re.findall(r"\b(CPID|BDID|ECID):([0-9A-Fa-f]+)\b", serial)}
+        if not all(k in fields for k in ("CPID", "BDID", "ECID")):
+            continue
+        ecid = int(fields["ECID"], 16)
+        prev = by_ecid.get(ecid)
+        by_ecid[ecid] = {
+            "cpid": int(fields["CPID"], 16),
+            "bdid": int(fields["BDID"], 16),
+            "pwned": (prev["pwned"] if prev else False) or ("PWND" in serial.upper()),
+            "ecid": ecid,
+        }
+    if not by_ecid:
         raise ValueError("could not read DFU board ID")
-    cpid, bdid = int(fields["CPID"], 16), int(fields["BDID"], 16)
-    if cpid != CHIP_ID or bdid not in BOARDS:
+    if len(by_ecid) > 1:
+        raise ValueError("multiple DFU devices connected; connect only the iPhone 7")
+    dev = next(iter(by_ecid.values()))
+    if dev["cpid"] != CHIP_ID or dev["bdid"] not in BOARDS:
         raise ValueError("unsupported device (need iPhone 7 iPhone9,1 or iPhone9,3)")
-    return {"pwned": "PWND" in serial.upper(), "ecid": int(fields["ECID"], 16), "product": BOARDS[bdid]}
+    return {"pwned": dev["pwned"], "ecid": dev["ecid"], "product": BOARDS[dev["bdid"]]}
 
 def wait_for_dfu(log=None, poll=1.0, timeout=None):
     deadline = None if timeout is None else time.monotonic() + timeout
