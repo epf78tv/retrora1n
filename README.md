@@ -2,9 +2,9 @@
 
 Build, install, and tethered-boot iOS 6.1.4 (10B350) on **iPhone 7 (`iPhone9,1` / `D10AP` and `iPhone9,3` / `D101AP`)**.
 
-Forked from [Skeuse](https://github.com/KiwiOnGit/Skeuse). This is all possible because of KiwiOnGit, thank you!
+Forked from [Skeuse](https://github.com/KiwiOnGit/Skeuse).
 
-I made all of the necessary patches and shims for iPhone 7. (Using AI.)
+I made the necessary patches and adaptations to get it running on the iPhone 7. (Using AI.)
 
 > **Warning:** Installing erases all data on the phone. Every reboot requires a tethered boot from DFU.
 
@@ -26,7 +26,28 @@ Double-click **retrora1n.command**:
 - Press **2** to install (put the phone in DFU when prompted).
 - Press **3** to boot after installation and every time the phone reboots.
 
+## Credits
+Thanks to everyone who made this project possible!
+
+### Skeuse contributors
+- KiwiOnGit
+- erhoof
+- nickshanks347
+- TJDownchurch
+
+### Tools
+- turdus_merula team (turdusra1n)
+- checkra1n team and downstream contributors (pongoOS)
+- LukeZGD (Legacy iOS Kit)
+- libimobiledevice (irecovery)
+- axi0mX (checkm8)
+- Jay “Saurik” Freeman (Cydia, and Substrate)
+
+### Skeuse Extras
+- Victor Lobe (Veteris)
+- Karen “akemi” (AppSync Unified)
+
 ## AI usage disclosure:
-Project is made with AI, although it is very stable and has no bugs, i verified and tested extensively.
+Project is made with AI, although it is very stable, i verified and tested extensively.
 If you're not okay with this, don't use this project.
 (Side note: I hate AI projects that have overcomplications, this is simple and not spaghetti code, so if anyone wants to fork or contribute to it, it's clean code.)
