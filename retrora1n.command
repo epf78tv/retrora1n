@@ -6,6 +6,14 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$PATH"
 DEFAULT_OUT="out/D10-unsigned.ipsw"
 last=0
 
+if ! xcode-select -p >/dev/null 2>&1; then
+    echo "Installing Xcode Command Line Tools..."
+    xcode-select --install >/dev/null 2>&1 || true
+    until xcode-select -p >/dev/null 2>&1; do
+        sleep 5
+    done
+fi
+
 if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
     echo "ERROR: Python not found, install from https://python.org/" >&2
     exit 1
