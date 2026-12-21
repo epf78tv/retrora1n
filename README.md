@@ -14,6 +14,13 @@ I made the necessary patches and adaptations to get it running on the iPhone 7. 
 - Python 3.10+
 - 20 GiB free disk space
 
+The script will automatically download the IPSWs for you, although if you already have them or prefer to download them elsewhere, copy them to this path:
+
+- `iPhone_7_10.2.1_14D27_Restore.ipsw — iPhone 7 (iPhone9,1 / iPhone9,3), iOS 10.2.1 (14D27)`
+- `iPhone5,1_6.1.4_10B350_Restore.ipsw — iPhone 5 (iPhone5,1), iOS 6.1.4 (10B350)`
+
+- ./inputs/ipsw
+
 ## Roadmap
 - Linux support will be added eventually
 - Baseband will be added eventually, probably supporting 4G/VoLTE via a shim or modification.
