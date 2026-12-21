@@ -2,7 +2,7 @@
 
 Build, install, and tethered-boot iOS 6.1.4 (10B350) on **iPhone 7 (`iPhone9,1` / `D10AP` and `iPhone9,3` / `D101AP`)**.
 
-Forked from [Skeuse](https://github.com/KiwiOnGit/Skeuse). This is all possible because of the Skeuse contributors, thank you!
+Forked from [Skeuse](https://github.com/KiwiOnGit/Skeuse).
 
 I made the necessary patches and adaptations to get it running on the iPhone 7. (Using AI.)
 
@@ -28,16 +28,24 @@ Double-click **retrora1n.command**:
 
 ## Credits
 Thanks to everyone who made this project possible!
+
+### Skeuse contributors
+- KiwiOnGit
+- erhoof
+- nickshanks347
+- TJDownchurch
+
+### Tools
 - turdus_merula team (turdusra1n)
 - checkra1n team and downstream contributors (pongoOS)
 - LukeZGD (Legacy iOS Kit)
-- libimobiledevice
+- libimobiledevice (irecovery)
 - axi0mX (checkm8)
-
-Compatibility fixes and Skeuse settings:
-- Victor Lobe (Veteris)
-- Karen (akemi)
 - Jay “Saurik” Freeman (Cydia, and Substrate)
+
+### Skeuse Extras
+- Victor Lobe (Veteris)
+- Karen “akemi” (AppSync Unified)
 
 ## AI usage disclosure:
 Project is made with AI, although it is very stable, i verified and tested extensively.
