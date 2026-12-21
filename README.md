@@ -4,7 +4,7 @@ Build, install, and tethered-boot iOS 6.1.4 (10B350) on **iPhone 7 (`iPhone9,1` 
 
 Forked from [Skeuse](https://github.com/KiwiOnGit/Skeuse). This is all possible because of KiwiOnGit, thank you!
 
-I made all of the necessary patches and shims for iPhone 7.
+I made all of the necessary patches and shims for iPhone 7. (Using AI.)
 
 > **Warning:** Installing erases all data on the phone. Every reboot requires a tethered boot from DFU.
 
@@ -16,6 +16,7 @@ I made all of the necessary patches and shims for iPhone 7.
 
 ## Roadmap
 - Linux support will be added eventually
+- Baseband will be added eventually, probably supporting 4G/VoLTE via a shim or modification.
 
 ## Usage
 Double-click **retrora1n.command**:
