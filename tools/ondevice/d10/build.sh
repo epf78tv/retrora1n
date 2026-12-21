@@ -29,6 +29,7 @@ TBD
 "${ld[@]}" -e _main -o Level Level.o "${libs[@]}"
 "${ld[@]}" -dylib -install_name "$path" -compatibility_version 1 -current_version 1 \
     -o Gain Gain.o -reexport_library CoreAudio.tbd "${libs[@]}"
+codesign --remove-signature VirtualAudio 2>/dev/null || true
 xcrun install_name_tool -change "$ca" "$path" VirtualAudio
 codesign -f -s - --identifier com.apple.skeuse.VirtualAudio VirtualAudio
 
@@ -42,7 +43,7 @@ xcrun clang -target armv7s-apple-ios6.0 -O2 -marm -fno-stack-protector -Wall -Wn
 xcrun ld -arch armv7s -dylib -platform_version ios 6.0 6.0 \
     -install_name /System/Library/MediaCapture/HDISP.mediacapture \
     -exported_symbol _H6ISPCaptureDeviceCreate -not_for_dyld_shared_cache \
-    -undefined dynamic_lookup -o HDISP.mediacapture bridge.o "$od/tbd/libSystem.tbd"
+    -o HDISP.mediacapture bridge.o "$od/tbd/libSystem.tbd"
 
 "${cc[@]}" -Os -c "$src/heartbeat.c" -o heartbeat.o
 "${ld[@]}" -e _main -o heartbeat heartbeat.o "$od/tbd/libSystem.tbd"

@@ -8,6 +8,7 @@ except ImportError:
     import im4p, kernel_patch
 
 STOCK_KERNEL_NAME = "kernelcache.release.d10"
+STOCK_KERNEL_NAMES = ("kernelcache.release.d10", "kernelcache.release.d101")
 PATCHED_KERNEL_NAME = "kernelcache.skeuse.d10"
 STOCK_KERNEL = "67fda10a823dcc4b45c360218badf0f3ae0454b42cb9badc1d120a6a7dba1240"
 PATCHED_KERNEL = "22caa34d70384363a9bba8f094d31f72a2c2162a8de9b8339181ab3c5c2280c3"

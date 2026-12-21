@@ -12,13 +12,13 @@ try:
     from . import im4p, volume_check
     from .kernel import (
         DESCRIPTION, FOURCC, PATCHED_KERNEL, PATCHED_KERNEL_NAME, PATCHED_RAW,
-        STOCK_KERNEL, STOCK_KERNEL_NAME,
+        STOCK_KERNEL, STOCK_KERNEL_NAMES,
     )
 except ImportError:
     import im4p, volume_check
     from kernel import (
         DESCRIPTION, FOURCC, PATCHED_KERNEL, PATCHED_KERNEL_NAME, PATCHED_RAW,
-        STOCK_KERNEL, STOCK_KERNEL_NAME,
+        STOCK_KERNEL, STOCK_KERNEL_NAMES,
     )
 
 CHUNK = 4 * 1024**2
@@ -171,6 +171,13 @@ def package(stock, member, image, kernel, output):
         if hashlib.sha256(result.read(PATCHED_KERNEL_NAME)).hexdigest() != PATCHED_KERNEL:
             raise ValueError("kernelcache verification failed")
 
+def _digest_alg(expected):
+    if len(expected) == 20:
+        return "sha1"
+    if len(expected) == 48:
+        return "sha384"
+    raise ValueError("unexpected manifest digest length")
+
 def check_archive(path):
     with ZipFile(path) as archive:
         names = archive.namelist()
@@ -185,24 +192,29 @@ def check_archive(path):
                 raise ValueError("not a 14D27 iPhone 7 IPSW")
             systems = {(item["OS"]["Info"]["Path"], item["OS"]["Digest"]) for item in components}
             kernels = {(item["KernelCache"]["Info"]["Path"], item["KernelCache"]["Digest"]) for item in components}
-            if len(systems) != 1 or len(kernels) != 1:
+            if len(systems) != 1 or not kernels:
                 raise ValueError("inconsistent D10/D101 identities")
             system, expected_os = systems.pop()
-            kernel_path, expected_kernel = kernels.pop()
             with archive.open(system) as src:
-                if digest(src, "sha1") != expected_os:
+                if digest(src, _digest_alg(expected_os)) != expected_os:
                     raise ValueError("OS digest mismatch")
-            with archive.open(kernel_path) as src:
-                kernel = src.read()
-            if hashlib.sha1(kernel).digest() != expected_kernel:
-                raise ValueError("kernel digest mismatch")
             for item in components:
                 if "RestoreKernelCache" in item and item["RestoreKernelCache"]["Info"]["Path"] not in names:
                     raise ValueError("missing RestoreKernelCache")
-            if kernel_path == STOCK_KERNEL_NAME:
-                if hashlib.sha256(kernel).hexdigest() != STOCK_KERNEL:
-                    raise ValueError("unrecognized stock kernel")
+            if {path for path, _ in kernels}.issubset(STOCK_KERNEL_NAMES):
+                for kernel_path, expected_kernel in kernels:
+                    kernel = archive.read(kernel_path)
+                    if hashlib.new(_digest_alg(expected_kernel), kernel).digest() != expected_kernel:
+                        raise ValueError("kernel digest mismatch")
+                    if hashlib.sha256(kernel).hexdigest() != STOCK_KERNEL:
+                        raise ValueError("unrecognized stock kernel")
                 return "stock"
+            if len(kernels) != 1:
+                raise ValueError("inconsistent D10/D101 identities")
+            kernel_path, expected_kernel = kernels.pop()
+            kernel = archive.read(kernel_path)
+            if hashlib.new(_digest_alg(expected_kernel), kernel).digest() != expected_kernel:
+                raise ValueError("kernel digest mismatch")
             if kernel_path != PATCHED_KERNEL_NAME or hashlib.sha256(kernel).hexdigest() != PATCHED_KERNEL:
                 raise ValueError("kernel does not match pinned D10 kernelcache")
             parsed = im4p.parse(kernel)

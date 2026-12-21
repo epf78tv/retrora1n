@@ -57,7 +57,9 @@ static void *rewrite_client_info(void *nsstr) {
     void *(*m_str)(void *, void *, const char *) = (void *(*)(void *, void *, const char *))msg;
     const char *s = m_utf8(nsstr, selReg("UTF8String"));
     if (!s) return nsstr;
-    const char *hit = strstr(s, "iPhone8,4");
+    const char *hit = strstr(s, "iPhone9,1");
+    if (!hit) hit = strstr(s, "iPhone9,3");
+    if (!hit) hit = strstr(s, "iPhone8,4");
     if (!hit) return nsstr;
     char buf[256];
     size_t pre = (size_t)(hit - s);
