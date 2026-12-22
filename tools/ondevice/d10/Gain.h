@@ -26,6 +26,10 @@ static State *mapState(void) {
     int fd = op(TARGET, 2);
     if (fd < 0)
         return 0;
+    if (lseek(fd, 0, SEEK_END) < (off_t)sizeof(State)) {
+        close(fd);
+        return 0;
+    }
     P p = map(NULL, 16384, 3, 1, fd, 0);
     close(fd);
     return p == (P)-1 ? 0 : p;

@@ -19,11 +19,11 @@ static int output(U dev, const void *now, const List *in, const void *it, List *
     if (!rc && out && p->dev == dev) {
         State *s = p->state;
         U v = s->level;
-        U target = s->magic == FLAG && v <= 65536 && ((U)mach_absolute_time() - s->tick) < 72000000
+        U target = s->magic == FLAG && v <= GAIN_ONE && ((U)mach_absolute_time() - s->tick) < 72000000
                        ? taper(v)
                        : p->gain;
         if (s->speaker == 2)
-            target = 65536;
+            target = GAIN_ONE;
         s->nb = out->count;
         if (out->count) {
             s->bytes = out->b[0].bytes;
@@ -71,8 +71,8 @@ int AudioDeviceCreateIOProcID(U dev, Proc proc, P arg, P *result) {
             s->flags = f.flags;
             s->bits = f.bits;
             s->channels = f.channels;
-            if (f.format == 'lpcm' && f.rate == 48000 && !(f.flags & 2) && (f.channels == 1 || f.channels == 2) &&
-                (f.bits == 16 && (f.flags & 5) == 4) &&
+            if (f.format == 'lpcm' && f.rate == 48000 && !(f.flags & 2) &&
+                (f.channels == 1 || f.channels == 2) && f.bits == 16 && (f.flags & 5) == 4 &&
                 f.bpf == ((f.flags & 32) ? 1 : f.channels) * f.bits / 8) {
                 for (int i = 0; i < 8; i++) {
                     Speaker *p = &speakers[i];

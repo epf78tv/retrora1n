@@ -48,6 +48,30 @@ static void set_torch(Base *base, P rear, float level) {
         cfrel(key);
 }
 
+static int read_request(long (*read)(int, void *, long), uint32_t req[3]) {
+    unsigned char *p = (unsigned char *)req;
+    long left = 3 * sizeof(*req);
+    while (left) {
+        long n = read(0, p, left);
+        if (n <= 0)
+            return 0;
+        p += n;
+        left -= n;
+    }
+    return 1;
+}
+static int write_data(long (*write)(int, const void *, long), int fd, const void *data, long left) {
+    const unsigned char *p = data;
+    while (left) {
+        long n = write(fd, p, left);
+        if (n <= 0)
+            return 0;
+        p += n;
+        left -= n;
+    }
+    return 1;
+}
+
 static int serve(P queue, int pipefd, P rear, Base *base) {
     FN(void, CFRelease, (P));
     FN(int, usleep, (unsigned));
@@ -70,18 +94,19 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
     FN(P, malloc, (long));
     FN(void, free, (P));
     unsigned char *out = malloc(1920 * 1440 * 4);
+    /* SNEL preview, SNEM focus, SNEF flash, SNEA auto-flash, SNET torch. */
     uint32_t req[3] = {0};
     int served = 0;
     float torch = 0.0f;
     int last_luma = 128;
     P *autofocus = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_AutoFocusNow");
     P *yes = dlsym(RTLD_DEFAULT, "kCFBooleanTrue");
-    while (out && read(0, req, 12) == 12) {
+    while (out && read_request(read, req)) {
         if (req[0] == 0x534e4554) {
             torch = req[1] > 1000 ? 1.0f : (float)req[1] * 0.001f;
             if (rear)
                 set_torch(base, rear, torch);
-            if (write(pipefd, req, 12) != 12)
+            if (!write_data(write, pipefd, req, sizeof req))
                 break;
             continue;
         }
@@ -176,17 +201,8 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
         CVPixelBufferUnlockBaseAddress(pb, 1);
         CFRelease(sb);
         uint32_t header[3] = {req[0], ow, oh};
-        long total = 4 * ow * oh;
-        if (write(pipefd, header, 12) != 12)
-            break;
-        long sent = 0;
-        while (sent < total) {
-            long z = write(pipefd, out + sent, total - sent);
-            if (z < 1)
-                break;
-            sent += z;
-        }
-        if (sent != total)
+        if (!write_data(write, pipefd, header, sizeof header) ||
+            !write_data(write, pipefd, out, 4 * ow * oh))
             break;
         served++;
     }
@@ -197,7 +213,34 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
     return served ? 0 : 1;
 }
 
-static int capture(P device, long lens, int pipefd) {
+static int serve_torch(P queue, P rear, Base *base, unsigned milli) {
+    FN(void, CFRelease, (P));
+    FN(P, CMBufferQueueDequeueAndRetain, (P));
+    FN(int, poll, (P, unsigned, int));
+    FN(long, read, (int, void *, long));
+    float level = milli > 1000 ? 1.0f : (float)milli * 0.001f;
+    set_torch(base, rear, level);
+    int rc = 0;
+    for (;;) {
+        struct { int fd; short events, revents; } input = {0, 1, 0};
+        int ready = poll(&input, 1, 33);
+        char byte;
+        long n = ready > 0 ? read(0, &byte, 1) : 1;
+        if (ready < 0 || n < 0) {
+            rc = 1;
+            break;
+        }
+        if (!n)
+            break;
+        P sb = CMBufferQueueDequeueAndRetain(queue);
+        if (sb)
+            CFRelease(sb);
+    }
+    set_torch(base, rear, 0.0f);
+    return rc;
+}
+
+static int capture(P device, long lens, int pipefd, unsigned milli) {
     FN(VT *, CMBaseObjectGetVTable, (P));
     FN(P, CFArrayGetValueAtIndex, (P, long));
     FN(long, CFArrayGetCount, (P));
@@ -214,7 +257,7 @@ static int capture(P device, long lens, int pipefd) {
         vt->base->copy(device, *streams, 0, &arr) || !arr)
         return 3;
     int rc = 4;
-    if (lens >= CFArrayGetCount(arr))
+    if (lens < 0 || lens >= CFArrayGetCount(arr))
         goto done;
     P st = CFArrayGetValueAtIndex(arr, lens);
     VT *v = CMBaseObjectGetVTable(st);
@@ -231,77 +274,13 @@ static int capture(P device, long lens, int pipefd) {
     int mode = v->base->set(st, *format, value);
     CFRelease(value);
     if (!mode && !op->start(st)) {
-        rc = serve(queue, pipefd, lens ? NULL : st, v->base);
+        rc = pipefd < 0 ? serve_torch(queue, st, v->base, milli)
+                        : serve(queue, pipefd, lens ? NULL : st, v->base);
         op->stop(st);
     }
 done:
     if (queue)
         CFRelease(queue);
-    CFRelease(arr);
-    return rc;
-}
-
-static int torch_hold(P device, unsigned milli) {
-    FN(VT *, CMBaseObjectGetVTable, (P));
-    FN(P, CFArrayGetValueAtIndex, (P, long));
-    FN(long, CFArrayGetCount, (P));
-    FN(void, CFRelease, (P));
-    FN(P, CFNumberCreate, (P, int, P));
-    FN(P, CMBufferQueueDequeueAndRetain, (P));
-    FN(int, poll, (P, unsigned, int));
-    FN(long, read, (int, void *, long));
-    P *streams = dlsym(RTLD_DEFAULT, "kFigCaptureDeviceProperty_StreamArray");
-    P *buffers = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_BufferQueue");
-    P *format = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_FormatIndex");
-    if (!streams || !*streams || !buffers || !*buffers || !format || !*format)
-        return 2;
-    VT *vt = CMBaseObjectGetVTable(device);
-    P arr = 0, q = 0;
-    if (!vt || !vt->base || !vt->base->copy || vt->base->copy(device, *streams, 0, &arr) || !arr)
-        return 3;
-    int rc = 4;
-    if (CFArrayGetCount(arr) > 0) {
-        P st = CFArrayGetValueAtIndex(arr, 0);
-        VT *v = CMBaseObjectGetVTable(st);
-        Stream *op = v ? v->stream : 0;
-        if (v && v->base && v->base->set && v->base->copy && op && op->start && op->stop) {
-            if (v->base->copy(st, *buffers, 0, &q) || !q)
-                goto done;
-            int idx = 3;
-            P val = CFNumberCreate(0, 3, &idx);
-            if (!val)
-                goto done;
-            int mode = v->base->set(st, *format, val);
-            CFRelease(val);
-            if (mode || op->start(st))
-                goto done;
-            float lvl = milli > 1000 ? 1.0f : (float)milli * 0.001f;
-            set_torch(v->base, st, lvl);
-            rc = 0;
-            char b;
-            for (;;) {
-                struct { int fd; short events, revents; } input = {0, 1, 0};
-                int ready = poll(&input, 1, 33);
-                long r = ready > 0 ? read(0, &b, 1) : 1;
-                if (ready < 0 || r < 0) {
-                    rc = 1;
-                    break;
-                }
-                if (r == 0)
-                    break;
-                if (q) {
-                    P sb = CMBufferQueueDequeueAndRetain(q);
-                    if (sb)
-                        CFRelease(sb);
-                }
-            }
-            set_torch(v->base, st, 0.0f);
-            op->stop(st);
-        }
-    }
-done:
-    if (q)
-        CFRelease(q);
     CFRelease(arr);
     return rc;
 }
@@ -336,9 +315,9 @@ int main(int argc, char **argv) {
         unsigned milli = 0;
         for (const char *q = argv[2]; *q >= '0' && *q <= '9'; q++)
             milli = milli * 10u + (unsigned)(*q - '0');
-        rc = torch_hold(dev, milli);
+        rc = capture(dev, 0, -1, milli);
     } else {
-        rc = capture(dev, argv[1][0] - '0', pipefd);
+        rc = capture(dev, argv[1][0] - '0', pipefd, 0);
     }
     CFRelease(dev);
     return rc;

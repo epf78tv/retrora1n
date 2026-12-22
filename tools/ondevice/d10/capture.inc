@@ -27,70 +27,73 @@ static int read_data(int fd, void *dst, unsigned count) {
     }
     return 0;
 }
-static int launch_h9(H6Stream *st) {
+static int write_data(int fd, const void *src, unsigned count) {
+    const unsigned char *p = src;
+    while (count) {
+        long n = write(fd, p, count);
+        if (n < 1)
+            return -1;
+        count -= n;
+        p += n;
+    }
+    return 0;
+}
+static int spawn_h9(int *child, int *socket_fd, char *mode, char *arg, bool frames) {
     int fd[2];
     void *act = NULL;
+    *child = 0;
+    *socket_fd = -1;
     if (socketpair(1, 1, 0, fd))
         return -1;
     int one = 1, err = -1;
-    if (fd[0] < 3 || fd[1] < 3 || setsockopt(fd[0], 0xffff, 0x1022, &one, 4) ||
+    if (fd[0] < 3 || fd[1] < 3 || (frames && setsockopt(fd[0], 0xffff, 0x1022, &one, 4)) ||
         posix_spawn_file_actions_init(&act))
-        goto fail;
-    char *av[] = {"/private/var/db/skeuse-d10-camera/h9stream", st->channel ? "1" : "0", "ios6",
-                  NULL};
+        goto done;
+    char *av[] = {"/private/var/db/skeuse-d10-camera/h9stream", mode, arg, NULL};
     char *env[] = {"PATH=/bin:/usr/bin:/usr/sbin:/sbin", "HOME=/var/mobile", NULL};
     if (!posix_spawn_file_actions_adddup2(&act, fd[1], 0) &&
-        !posix_spawn_file_actions_adddup2(&act, fd[1], 1) &&
+        (!frames || !posix_spawn_file_actions_adddup2(&act, fd[1], 1)) &&
         !posix_spawn_file_actions_addclose(&act, fd[0]) &&
         !posix_spawn_file_actions_addclose(&act, fd[1]))
-        err = posix_spawn(&st->child, av[0], &act, NULL, av, env);
+        err = posix_spawn(child, av[0], &act, NULL, av, env);
     posix_spawn_file_actions_destroy(&act);
-fail:
+done:
     close(fd[1]);
-    h6log("[D10] camera %u spawn rc=%d\n", st->channel, err);
     if (err) {
         close(fd[0]);
-        return -1;
+        *child = 0;
+    } else {
+        *socket_fd = fd[0];
     }
-    st->fd = fd[0];
-    return 0;
+    return err;
 }
-static void reap(H6Stream *st) {
-    close(st->fd);
-    st->fd = -1;
-    for (int i = 0; i < 50; i++) {
-        if (waitpid(st->child, NULL, 1) != 0)
-            return;
+static void reap_child(int *child, int *socket_fd, unsigned polls) {
+    if (*socket_fd >= 0) {
+        close(*socket_fd);
+        *socket_fd = -1;
+    }
+    if (*child <= 1)
+        return;
+    for (unsigned i = 0; i < polls; i++) {
+        if (waitpid(*child, NULL, 1) != 0)
+            goto done;
         usleep(20000);
     }
-    if (st->child > 1 && waitpid(st->child, NULL, 1) == 0) {
-        kill(st->child, 15);
+    if (waitpid(*child, NULL, 1) == 0) {
+        kill(*child, 15);
         for (int i = 0; i < 25; i++) {
-            if (waitpid(st->child, NULL, 1) != 0)
-                return;
+            if (waitpid(*child, NULL, 1) != 0)
+                goto done;
             usleep(20000);
         }
-        kill(st->child, 9);
-        waitpid(st->child, NULL, 0);
+        kill(*child, 9);
+        waitpid(*child, NULL, 0);
     }
+done:
+    *child = 0;
 }
 static void d10_stop_torch_child(H6Stream *st) {
-    if (st->torch_fd >= 0) {
-        close(st->torch_fd);
-        st->torch_fd = -1;
-    }
-    if (st->torch_child > 1) {
-        for (int i = 0; i < 20; i++) {
-            if (waitpid(st->torch_child, NULL, 1) != 0) {
-                st->torch_child = 0;
-                return;
-            }
-            usleep(10000);
-        }
-        kill(st->torch_child, 15);
-        waitpid(st->torch_child, NULL, 0);
-        st->torch_child = 0;
-    }
+    reap_child(&st->torch_child, &st->torch_fd, 10);
 }
 static void d10_set_standalone_torch(H6Stream *st, unsigned milli) {
     if (st->channel != 0)
@@ -98,38 +101,14 @@ static void d10_set_standalone_torch(H6Stream *st, unsigned milli) {
     d10_stop_torch_child(st);
     if (!milli)
         return;
-    int fd[2];
-    void *act = NULL;
-    if (socketpair(1, 1, 0, fd))
-        return;
-    char lvl[16];
-    int n = 0;
-    unsigned v = milli > 1000 ? 1000 : milli;
-    char tmp[16];
-    do { tmp[n++] = (char)('0' + (v % 10)); v /= 10; } while (v);
-    for (int i = 0; i < n; i++) lvl[i] = tmp[n - 1 - i];
-    lvl[n] = '\0';
-    int err = -1;
-    if (fd[0] >= 3 && fd[1] >= 3 && !posix_spawn_file_actions_init(&act)) {
-        char *av[] = {"/private/var/db/skeuse-d10-camera/h9stream", "t", lvl, NULL};
-        char *env[] = {"PATH=/bin:/usr/bin:/usr/sbin:/sbin", "HOME=/var/mobile", NULL};
-        if (!posix_spawn_file_actions_adddup2(&act, fd[1], 0) &&
-            !posix_spawn_file_actions_addclose(&act, fd[0]) &&
-            !posix_spawn_file_actions_addclose(&act, fd[1]))
-            err = posix_spawn(&st->torch_child, av[0], &act, NULL, av, env);
-        posix_spawn_file_actions_destroy(&act);
-    }
-    close(fd[1]);
-    if (err) {
-        close(fd[0]);
-        st->torch_child = 0;
-    } else {
-        st->torch_fd = fd[0];
-    }
+    char level[16];
+    snprintf(level, sizeof level, "%u", milli > 1000 ? 1000 : milli);
+    spawn_h9(&st->torch_child, &st->torch_fd, "t", level, false);
 }
 static void *pump(void *arg) {
     H6Stream *st = arg;
     unsigned w = st->out_w, h = st->out_h;
+    /* SNEL preview, SNEM focus, SNEF flash, SNEA auto-flash, SNET torch. */
     uint32_t req[] = {0x534e454c, w, h}, header[3];
     CFMutableDictionaryRef attrs = dict_create(), props = dict_create();
     if (!attrs || !props) {
@@ -146,7 +125,8 @@ static void *pump(void *arg) {
         if (!st->channel && __atomic_exchange_n(&st->pending_torch, 0, __ATOMIC_ACQ_REL)) {
             uint32_t treq[3] = {0x534e4554, __atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE), 0};
             uint32_t tack[3];
-            if (write(st->fd, treq, 12) != 12 || read_data(st->fd, tack, 12))
+            if (write_data(st->fd, treq, sizeof treq) || read_data(st->fd, tack, sizeof tack) ||
+                tack[0] != treq[0] || tack[1] != treq[1] || tack[2] != treq[2])
                 break;
         }
         if (p_CMBufferQueueGetBufferCount(st->preview_queue) >= 4 &&
@@ -164,7 +144,8 @@ static void *pump(void *arg) {
         else
             req[0] = __atomic_exchange_n(&st->pending_af, 0, __ATOMIC_ACQ_REL)
                          ? 0x534e454d : 0x534e454c;
-        if (write(st->fd, req, 12) != 12 || read_data(st->fd, header, 12) || header[0] != req[0] ||
+        if (write_data(st->fd, req, sizeof req) || read_data(st->fd, header, sizeof header) ||
+            header[0] != req[0] ||
             header[1] != w || header[2] != h)
             break;
         CVPixelBufferRef out_pb = NULL;
@@ -283,20 +264,22 @@ static OSStatus h6_stream_start(FigCaptureStreamRef ref) {
         p_CFRelease(st->active_fmt_desc);
         st->active_fmt_desc = NULL;
     }
-    st->frame_count = st->still_pending = 0;
+    st->frame_count = 0;
     __atomic_store_n(&st->pending_still, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&st->pending_af, !st->channel, __ATOMIC_RELEASE);
     d10_stop_torch_child(st);
-    if (!st->channel && __atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE) > 0)
-        __atomic_store_n(&st->pending_torch, 1, __ATOMIC_RELEASE);
-    if (launch_h9(st)) {
+    __atomic_store_n(&st->pending_torch, !st->channel &&
+                     __atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE) > 0, __ATOMIC_RELEASE);
+    int err = spawn_h9(&st->child, &st->fd, st->channel ? "1" : "0", "ios6", true);
+    h6log("[D10] camera %u spawn rc=%d\n", st->channel, err);
+    if (err) {
         pthread_mutex_unlock(&st->lock);
         return -1;
     }
     st->running = 1;
     if (pthread_create(&st->thread, NULL, pump, st)) {
         st->running = 0;
-        reap(st);
+        reap_child(&st->child, &st->fd, 50);
         pthread_mutex_unlock(&st->lock);
         return -1;
     }
@@ -319,7 +302,7 @@ static OSStatus h6_stream_stop(FigCaptureStreamRef ref) {
     st->running = 0;
     shutdown(st->fd, 2);
     pthread_join(st->thread, NULL);
-    reap(st);
+    reap_child(&st->child, &st->fd, 50);
     p_CMBufferQueueReset(st->preview_queue);
     p_CMBufferQueueReset(st->still_queue);
     pthread_mutex_unlock(&st->lock);

@@ -39,12 +39,12 @@ int main(int argc, char **argv) {
     if (!init || !info)
         return 4;
     init(0, 0, 0, 0);
-    U prev = 0;
+    U previous_callbacks = 0;
     for (;;) {
         P mini = msg(cls("NSAutoreleasePool"), sel("new"));
-        float x = -1, a = -1, r = -1;
+        float volume = -1, media_volume = -1, ring_volume = -1;
         P category = 0;
-        if (active(sc, asel, &x, &category) && x >= 0 && x <= 1) {
+        if (active(sc, asel, &volume, &category) && volume >= 0 && volume <= 1) {
             P route = 0;
             U size = sizeof route;
             char name[96] = {0};
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
                 }
                 CFRelease(route);
             }
-            U v = level(x);
+            U v = level(volume);
             if (v != s->level)
                 s->changes++;
             s->level = v;
@@ -65,16 +65,16 @@ int main(int argc, char **argv) {
             s->updates++;
             s->magic = FLAG;
             if (!(s->updates % 12) || s->updates == 1) {
-                if (get(sc, getsel, &a, av) && a >= 0 && a <= 1)
-                    s->media = level(a);
-                if (get(sc, getsel, &r, ring) && r >= 0 && r <= 1)
-                    s->ring = level(r);
+                if (get(sc, getsel, &media_volume, av) && media_volume >= 0 && media_volume <= 1)
+                    s->media = level(media_volume);
+                if (get(sc, getsel, &ring_volume, ring) && ring_volume >= 0 && ring_volume <= 1)
+                    s->ring = level(ring_volume);
             }
         }
         msg(mini, sel("drain"));
-        U cb = s->callbacks;
-        usleep(cb == prev ? 120000 : 35000);
-        prev = cb;
+        U callbacks = s->callbacks;
+        usleep(callbacks == previous_callbacks ? 120000 : 35000);
+        previous_callbacks = callbacks;
     }
     msg(pool, sel("drain"));
     return 0;

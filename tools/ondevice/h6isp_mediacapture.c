@@ -1920,7 +1920,8 @@ static OSStatus h6_stream_copy_property(CMBaseObjectRef obj, CFStringRef key,
         return 0;
     }
     if (st->channel == 0 && (key_eq(key, p_kFigCaptureStreamProperty_FlashMode) || strcmp(kname, "FlashMode") == 0)) {
-        const char *mode = st->flash_mode == 1 ? "ForceFlashOn" : st->flash_mode == 2 ? "Auto" : "ForceFlashOff";
+        int32_t flash = __atomic_load_n(&st->flash_mode, __ATOMIC_ACQUIRE);
+        const char *mode = flash == 1 ? "ForceFlashOn" : flash == 2 ? "Auto" : "ForceFlashOff";
         *(CFTypeRef *)valueOut = p_CFStringCreateWithCString(NULL, mode, 0x08000100);
         return 0;
     }
@@ -2062,7 +2063,7 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
 
     if (key_eq(key, p_kFigCaptureStreamProperty_StillImageCaptureNow)) {
 #ifdef SKEUSE_D10
-        int32_t fl = st->flash_mode;
+        int32_t fl = __atomic_load_n(&st->flash_mode, __ATOMIC_ACQUIRE);
         if (value && p_CFGetTypeID(value) == p_CFDictionaryGetTypeID()) {
             CFStringRef fk = p_CFStringCreateWithCString(NULL, "FlashMode", 0x08000100);
             if (fk) {
@@ -2161,11 +2162,11 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
             cfstr_to_cstr((CFStringRef)value, s, sizeof(s));
             if (strcmp(s, "On") == 0 || strcmp(s, "1") == 0) lvl = 1.0f;
         }
-        if (lvl < 0.0f) lvl = 0.0f;
+        if (!(lvl >= 0.0f)) lvl = 0.0f;
         if (lvl > 1.0f) lvl = 1.0f;
         unsigned milli = (unsigned)(lvl * 1000.0f + 0.5f);
-        __atomic_store_n(&st->torch_milli, milli, __ATOMIC_RELEASE);
         pthread_mutex_lock(&st->lock);
+        __atomic_store_n(&st->torch_milli, milli, __ATOMIC_RELEASE);
         if (st->running)
             __atomic_store_n(&st->pending_torch, 1, __ATOMIC_RELEASE);
         else
@@ -2174,7 +2175,7 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
         return 0;
     }
     if (st->channel == 0 && (key_eq(key, p_kFigCaptureStreamProperty_FlashMode) || strcmp(kname, "FlashMode") == 0)) {
-        st->flash_mode = cf_to_flash_mode(value);
+        __atomic_store_n(&st->flash_mode, cf_to_flash_mode(value), __ATOMIC_RELEASE);
         return 0;
     }
 #endif

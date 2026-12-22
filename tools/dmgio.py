@@ -13,27 +13,31 @@ class Dmg:
     def __init__(self, path):
         self._owns_f = not hasattr(path, "read")
         self.f = open(path, "rb") if self._owns_f else path
-        self.f.seek(-512, 2)
-        k = self.f.read(512)
-        if k[:4] != b"koly":
-            raise ValueError("not a UDIF image")
-        xo, xl = struct.unpack(">QQ", k[216:232])
-        self.f.seek(xo)
-        self.plist = plistlib.loads(self.f.read(xl))
-        self.parts, self.chunks = [], []
-        for e in self.plist["resource-fork"]["blkx"]:
-            b = e["Data"]
-            first, count, data_off = struct.unpack(">QQQ", b[8:32])
-            self.parts.append((e["Name"], first, count))
-            for i in range(struct.unpack(">I", b[200:204])[0]):
-                t, _c, sec, cnt, off, ln = struct.unpack(">IIQQQQ", b[204 + 40 * i:244 + 40 * i])
-                if t == 0xFFFFFFFF:
-                    break
-                if t != 0x7FFFFFFE:
-                    self.chunks.append((first + sec, cnt, t, data_off + off, ln))
-        self.chunks.sort()
-        self._starts = [c[0] for c in self.chunks]
-        self._last = (None, b"")
+        try:
+            self.f.seek(-512, 2)
+            k = self.f.read(512)
+            if k[:4] != b"koly":
+                raise ValueError("not a UDIF image")
+            xo, xl = struct.unpack(">QQ", k[216:232])
+            self.f.seek(xo)
+            self.plist = plistlib.loads(self.f.read(xl))
+            self.parts, self.chunks = [], []
+            for e in self.plist["resource-fork"]["blkx"]:
+                b = e["Data"]
+                first, count, data_off = struct.unpack(">QQQ", b[8:32])
+                self.parts.append((e["Name"], first, count))
+                for i in range(struct.unpack(">I", b[200:204])[0]):
+                    t, _c, sec, cnt, off, ln = struct.unpack(">IIQQQQ", b[204 + 40 * i:244 + 40 * i])
+                    if t == 0xFFFFFFFF:
+                        break
+                    if t != 0x7FFFFFFE:
+                        self.chunks.append((first + sec, cnt, t, data_off + off, ln))
+            self.chunks.sort()
+            self._starts = [c[0] for c in self.chunks]
+            self._last = (None, b"")
+        except BaseException:
+            self.close()
+            raise
 
     def _chunk(self, c):
         _sec, cnt, t, off, ln = c
@@ -64,6 +68,8 @@ class Dmg:
                 a = pos - c[0] * SECTOR
                 data = self._last[1][a:a + n]
                 take = len(data)
+                if not take:
+                    raise ValueError("incomplete UDIF chunk")
                 out += data
             pos += take
             n -= take
