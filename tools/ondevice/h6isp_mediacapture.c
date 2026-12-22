@@ -2227,9 +2227,11 @@ __attribute__((unused)) static OSStatus h6_stream_invalidate(CMBaseObjectRef obj
     H6Stream *st = (H6Stream *)p_CMBaseObjectGetDerivedStorage(obj);
     if (!st) return 0;
     h6log("[h6isp] Stream[%u] Invalidate\n", st->channel);
-    if (st->running) h6_stream_stop(obj);
 #ifdef SKEUSE_D10
+    if (st->running || st->child > 1) h6_stream_stop(obj);
     d10_stop_torch_child(st);
+#else
+    if (st->running) h6_stream_stop(obj);
 #endif
     return 0;
 }
@@ -2238,9 +2240,11 @@ static void h6_stream_finalize(CMBaseObjectRef obj) {
     H6Stream *st = (H6Stream *)p_CMBaseObjectGetDerivedStorage(obj);
     if (!st) return;
     h6log("[h6isp] Stream[%u] Finalize\n", st->channel);
-    if (st->running) h6_stream_stop(obj);
 #ifdef SKEUSE_D10
+    if (st->running || st->child > 1) h6_stream_stop(obj);
     d10_stop_torch_child(st);
+#else
+    if (st->running) h6_stream_stop(obj);
 #endif
     if (st->active_fmt_desc) { p_CFRelease(st->active_fmt_desc); st->active_fmt_desc = NULL; }
     if (st->preview_queue)   { p_CFRelease(st->preview_queue);   st->preview_queue = NULL; }
@@ -2354,6 +2358,7 @@ static OSStatus create_h6_stream(CFAllocatorRef alloc, H6Device *dev, uint32_t c
     st->ae_enabled  = 1;
     st->awb_enabled = 1;
 #ifdef SKEUSE_D10
+    st->fd          = -1;
     st->torch_fd    = -1;
 #endif
     pthread_mutex_init(&st->lock, NULL);

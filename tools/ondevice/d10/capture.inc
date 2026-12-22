@@ -68,29 +68,29 @@ done:
     return err;
 }
 static void reap_child(int *child, int *socket_fd, unsigned polls) {
-    if (*socket_fd >= 0) {
+    if (*socket_fd >= 3)
         close(*socket_fd);
-        *socket_fd = -1;
-    }
+    *socket_fd = -1;
     if (*child <= 1)
         return;
-    for (unsigned i = 0; i < polls; i++) {
-        if (waitpid(*child, NULL, 1) != 0)
-            goto done;
-        usleep(20000);
-    }
-    if (waitpid(*child, NULL, 1) == 0) {
-        kill(*child, 15);
-        for (int i = 0; i < 25; i++) {
-            if (waitpid(*child, NULL, 1) != 0)
-                goto done;
-            usleep(20000);
+    int *(*error_code)(void) = dlsym(RTLD_DEFAULT, "__error");
+    for (unsigned i = 0; i <= polls + 50; i++) {
+        int result = waitpid(*child, NULL, 1);
+        /* Darwin: EINTR=4, ECHILD=10. Other errors retain the PID for retry. */
+        int error = result < 0 && error_code ? *error_code() : 0;
+        if (result == *child || (result < 0 && error == 10)) {
+            *child = 0;
+            return;
         }
-        kill(*child, 9);
-        waitpid(*child, NULL, 0);
+        if (result < 0 && error != 4)
+            return;
+        if (i == polls)
+            kill(*child, 15);
+        if (i == polls + 25)
+            kill(*child, 9);
+        if (i < polls + 50)
+            usleep(20000);
     }
-done:
-    *child = 0;
 }
 static void d10_stop_torch_child(H6Stream *st) {
     reap_child(&st->torch_child, &st->torch_fd, 10);
@@ -99,7 +99,9 @@ static void d10_set_standalone_torch(H6Stream *st, unsigned milli) {
     if (st->channel != 0)
         return;
     d10_stop_torch_child(st);
-    if (!milli)
+    if (st->child > 1)
+        reap_child(&st->child, &st->fd, 0);
+    if (!milli || st->torch_child > 1 || st->child > 1)
         return;
     char level[16];
     snprintf(level, sizeof level, "%u", milli > 1000 ? 1000 : milli);
@@ -268,6 +270,12 @@ static OSStatus h6_stream_start(FigCaptureStreamRef ref) {
     __atomic_store_n(&st->pending_still, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&st->pending_af, !st->channel, __ATOMIC_RELEASE);
     d10_stop_torch_child(st);
+    if (st->child > 1)
+        reap_child(&st->child, &st->fd, 0);
+    if (st->child > 1 || st->torch_child > 1) {
+        pthread_mutex_unlock(&st->lock);
+        return -1;
+    }
     __atomic_store_n(&st->pending_torch, !st->channel &&
                      __atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE) > 0, __ATOMIC_RELEASE);
     int err = spawn_h9(&st->child, &st->fd, st->channel ? "1" : "0", "ios6", true);
@@ -296,6 +304,7 @@ static OSStatus h6_stream_stop(FigCaptureStreamRef ref) {
         return 0;
     pthread_mutex_lock(&st->lock);
     if (!st->running) {
+        reap_child(&st->child, &st->fd, 0);
         pthread_mutex_unlock(&st->lock);
         return 0;
     }

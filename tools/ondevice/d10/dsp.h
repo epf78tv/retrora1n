@@ -11,7 +11,8 @@ typedef struct {
     U format, flags, bpp, fpp, bpf, channels, bits, reserved;
 } Format;
 
-enum { GAIN_ONE = 65536, GAIN_RAMP_FRAMES = 240, MAX_AUDIO_BYTES = 131072 };
+enum { GAIN_ONE = 65536, GAIN_FALLBACK = GAIN_ONE / 4, GAIN_RAMP_FRAMES = 240,
+       MAX_AUDIO_BYTES = 131072, LEVEL_TIMEOUT_TICKS = 72000000 };
 
 static U taper(U x) { return x >= GAIN_ONE ? GAIN_ONE : (U)(((uint64_t)x * x + GAIN_ONE / 2) >> 16); }
 static U render(List *l, U bits, U initial, U goal, U *active) {

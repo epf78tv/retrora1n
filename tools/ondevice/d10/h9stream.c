@@ -27,25 +27,29 @@ typedef struct __attribute__((packed)) {
     int (*stop)(P);
 } Stream;
 
-static void set_torch(Base *base, P rear, float level) {
-    if (!base || !rear)
-        return;
+static int set_torch(Base *base, P rear, float level) {
+    if (!base || !base->set || !rear)
+        return -1;
     P (*cfnum)(P, int, P) = dlsym(RTLD_DEFAULT, "CFNumberCreate");
     void (*cfrel)(P) = dlsym(RTLD_DEFAULT, "CFRelease");
     P (*cfstr)(P, const char *, unsigned) = dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
     if (!cfnum || !cfrel)
-        return;
+        return -1;
     P *sym = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_TorchLevel");
     P key = (sym && *sym) ? *sym : (cfstr ? cfstr(0, "TorchLevel", 0x08000100) : 0);
     if (!key)
-        return;
+        return -1;
     P num = cfnum(0, 5, &level);
+    int error = -1;
     if (num) {
-        base->set(rear, key, num);
+        error = base->set(rear, key, num);
         cfrel(num);
     }
     if (!sym || !*sym)
         cfrel(key);
+    if (error)
+        fprintf(stderr, "H9 torch failed (%d)\n", error);
+    return error;
 }
 
 static int read_request(long (*read)(int, void *, long), uint32_t req[3]) {
@@ -96,7 +100,7 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
     unsigned char *out = malloc(1920 * 1440 * 4);
     /* SNEL preview, SNEM focus, SNEF flash, SNEA auto-flash, SNET torch. */
     uint32_t req[3] = {0};
-    int served = 0;
+    int served = 0, failed = 0;
     float torch = 0.0f;
     int last_luma = 128;
     P *autofocus = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_AutoFocusNow");
@@ -104,8 +108,10 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
     while (out && read_request(read, req)) {
         if (req[0] == 0x534e4554) {
             torch = req[1] > 1000 ? 1.0f : (float)req[1] * 0.001f;
-            if (rear)
-                set_torch(base, rear, torch);
+            if (rear && set_torch(base, rear, torch)) {
+                failed = 1;
+                break;
+            }
             if (!write_data(write, pipefd, req, sizeof req))
                 break;
             continue;
@@ -122,7 +128,10 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
         }
         int fire_flash = rear && (req[0] == 0x534e4546 || (req[0] == 0x534e4541 && last_luma < 65));
         if (fire_flash) {
-            set_torch(base, rear, 1.0f);
+            if (set_torch(base, rear, 1.0f)) {
+                failed = 1;
+                break;
+            }
             for (int d = 0; d < 7; d++) {
                 usleep(20000);
                 P stale = CMBufferQueueDequeueAndRetain(queue);
@@ -137,8 +146,8 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
                 usleep(16000);
         }
         if (!sb) {
-            if (fire_flash)
-                set_torch(base, rear, torch);
+            if (fire_flash && set_torch(base, rear, torch))
+                failed = 1;
             break;
         }
         for (int drain = 0; drain < 4; drain++) {
@@ -148,8 +157,11 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
             CFRelease(sb);
             sb = more;
         }
-        if (fire_flash)
-            set_torch(base, rear, torch);
+        if (fire_flash && set_torch(base, rear, torch)) {
+            CFRelease(sb);
+            failed = 1;
+            break;
+        }
         P pb = CMSampleBufferGetImageBuffer(sb);
         if (!pb || CVPixelBufferGetPlaneCount(pb) != 2 ||
             CVPixelBufferGetPixelFormatType(pb) != '420v' || CVPixelBufferLockBaseAddress(pb, 1)) {
@@ -207,10 +219,10 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
         served++;
     }
 
-    if (rear && torch > 0.0f)
-        set_torch(base, rear, 0.0f);
+    if (rear && (torch > 0.0f || failed) && set_torch(base, rear, 0.0f))
+        failed = 1;
     free(out);
-    return served ? 0 : 1;
+    return failed || !served;
 }
 
 static int serve_torch(P queue, P rear, Base *base, unsigned milli) {
@@ -219,9 +231,8 @@ static int serve_torch(P queue, P rear, Base *base, unsigned milli) {
     FN(int, poll, (P, unsigned, int));
     FN(long, read, (int, void *, long));
     float level = milli > 1000 ? 1.0f : (float)milli * 0.001f;
-    set_torch(base, rear, level);
-    int rc = 0;
-    for (;;) {
+    int rc = set_torch(base, rear, level) ? 1 : 0;
+    while (!rc) {
         struct { int fd; short events, revents; } input = {0, 1, 0};
         int ready = poll(&input, 1, 33);
         char byte;
@@ -236,7 +247,8 @@ static int serve_torch(P queue, P rear, Base *base, unsigned milli) {
         if (sb)
             CFRelease(sb);
     }
-    set_torch(base, rear, 0.0f);
+    if (set_torch(base, rear, 0.0f))
+        rc = 1;
     return rc;
 }
 

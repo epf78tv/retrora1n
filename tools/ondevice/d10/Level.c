@@ -48,15 +48,17 @@ int main(int argc, char **argv) {
             P route = 0;
             U size = sizeof route;
             char name[96] = {0};
+            U speaker = 0;
             if (!info('rout', &size, &route) && route) {
-                if (CFStringGetCString(route, name, sizeof name, 0x08000100)) {
+                if (CFStringGetCString(route, name, sizeof name, 0x08000100) && name[0]) {
                     int ext = strstr(name, "Head") || strstr(name, "Bluetooth") ||
                               strstr(name, "AirPlay") || strstr(name, "LineOut") ||
                               strstr(name, "USB") || strstr(name, "HDMI");
-                    s->speaker = ext ? 2 : 1;
+                    speaker = ext ? 2 : 1;
                 }
                 CFRelease(route);
             }
+            s->speaker = speaker;
             U v = level(volume);
             if (v != s->level)
                 s->changes++;
@@ -70,6 +72,8 @@ int main(int argc, char **argv) {
                 if (get(sc, getsel, &ring_volume, ring) && ring_volume >= 0 && ring_volume <= 1)
                     s->ring = level(ring_volume);
             }
+        } else {
+            s->speaker = 0;
         }
         msg(mini, sel("drain"));
         U callbacks = s->callbacks;

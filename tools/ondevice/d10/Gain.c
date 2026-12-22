@@ -8,6 +8,8 @@ typedef struct {
     P client;
     P tag;
     U dev, bits, gain;
+    U has_level, updates, live;
+    uint64_t started, published;
     State *state;
 } Speaker;
 static Speaker speakers[8];
@@ -19,11 +21,29 @@ static int output(U dev, const void *now, const List *in, const void *it, List *
     if (!rc && out && p->dev == dev) {
         State *s = p->state;
         U v = s->level;
-        U target = s->magic == FLAG && v <= GAIN_ONE && ((U)mach_absolute_time() - s->tick) < 72000000
-                       ? taper(v)
-                       : p->gain;
-        if (s->speaker == 2)
-            target = GAIN_ONE;
+        uint64_t now = mach_absolute_time();
+        U updates = s->updates;
+        if (updates != p->updates) {
+            p->updates = updates;
+            p->published = now;
+            p->live = 1;
+        }
+        int fresh = s->magic == FLAG && v <= GAIN_ONE &&
+                    ((U)now - s->tick) < LEVEL_TIMEOUT_TICKS &&
+                    now - p->published < LEVEL_TIMEOUT_TICKS;
+        U route = s->speaker, target;
+        if (route == 2 && !p->live)
+            route = 0;
+        if (fresh) {
+            target = route == 2 ? GAIN_ONE : taper(v);
+            if (route != 1 && route != 2 && target > GAIN_FALLBACK)
+                target = GAIN_FALLBACK;
+        } else if (p->has_level) {
+            target = p->gain < GAIN_FALLBACK ? p->gain : GAIN_FALLBACK;
+        } else {
+            // Give Level three seconds to publish before using reduced-volume fallback.
+            target = now - p->started < LEVEL_TIMEOUT_TICKS ? 0 : GAIN_FALLBACK;
+        }
         s->nb = out->count;
         if (out->count) {
             s->bytes = out->b[0].bytes;
@@ -32,6 +52,7 @@ static int output(U dev, const void *now, const List *in, const void *it, List *
         U active = 0, n = render(out, p->bits, p->gain, target, &active);
         if (n) {
             p->gain = target;
+            p->has_level |= fresh;
             s->callbacks++;
             s->frames += n;
             s->applied = target;
@@ -82,6 +103,11 @@ int AudioDeviceCreateIOProcID(U dev, Proc proc, P arg, P *result) {
                     p->client = arg;
                     p->bits = f.bits;
                     p->gain = 0;
+                    p->has_level = 0;
+                    p->live = 0;
+                    p->started = mach_absolute_time();
+                    p->published = p->started;
+                    p->updates = s->updates;
                     p->state = s;
                     int rc = create(dev, output, p, result);
                     if (rc)

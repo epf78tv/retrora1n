@@ -87,61 +87,100 @@ static void *skeuse_prefs_specifiers(void *self, void *sel) {
     return specs;
 }
 
-static void (*set_muted)(void *, void *, signed char);
-static void (*save_integer)(void *, void *, long, void *);
-static void *defaults, *mute_key, *save_sel;
+static void (*ringer_changed)(void *, void *, int);
+static void *(*mute_class)(const char *);
+static void *(*mute_sel)(const char *);
+static void *mute_send, *mute_key;
 static long boot_time;
+static int switch_muted = -1; // No switch event yet.
+static bool switch_saved;
 
-static void remember_mute(void *self, void *cmd, signed char muted) {
-    set_muted(self, cmd, muted);
-    save_integer(defaults, save_sel, muted ? boot_time : 0, mute_key);
+static void *mute_defaults(void) {
+    return ((void *(*)(void *, void *))mute_send)(
+        mute_class("NSUserDefaults"), mute_sel("standardUserDefaults"));
+}
+
+static void save_switch(void) {
+    void *defaults = mute_defaults();
+    if (!defaults)
+        return;
+    ((void (*)(void *, void *, long, void *))mute_send)(
+        defaults, mute_sel("setInteger:forKey:"), switch_muted ? boot_time : 0, mute_key);
+    switch_saved = ((signed char (*)(void *, void *))mute_send)(defaults, mute_sel("synchronize"));
+}
+
+static void remember_switch(void *self, void *cmd, int state) {
+    switch_muted = state == 0; // SpringBoard reports 0 for silent mode.
+    switch_saved = false;
+    ringer_changed(self, cmd, state);
+    save_switch();
 }
 
 static void restore_mute(void *context) {
+    // A switch event during SpringBoard startup takes precedence over the saved state.
+    if (switch_muted >= 0) {
+        if (!switch_saved)
+            save_switch();
+        return;
+    }
+    void *defaults = mute_defaults();
+    if (!defaults || ((long (*)(void *, void *, void *))mute_send)(
+            defaults, mute_sel("integerForKey:"), mute_key) != boot_time)
+        return;
+    void *media = mute_class("SBMediaController");
+    void *responds = mute_sel("respondsToSelector:"), *shared = mute_sel("sharedInstance");
+    void *setter = mute_sel("setRingerMuted:");
+    signed char (*can_send)(void *, void *, void *) = mute_send;
+    if (!media || !can_send(media, responds, shared))
+        return;
+    void *controller = ((void *(*)(void *, void *))mute_send)(media, shared);
+    if (controller && can_send(controller, responds, setter))
+        ((void (*)(void *, void *, signed char))mute_send)(controller, setter, 1);
+}
+
+static void init_mute(void) {
     int (*query)(int *, unsigned, void *, size_t *, void *, size_t) = dlsym(RTLD_DEFAULT, "sysctl");
     int mib[] = {CTL_KERN, KERN_BOOTTIME};
     struct timeval boot;
     size_t size = sizeof boot;
-    if (!query || query(mib, 2, &boot, &size, NULL, 0) || boot.tv_sec <= 0)
+    if (!query || query(mib, 2, &boot, &size, NULL, 0) || size != sizeof boot || boot.tv_sec <= 0)
         return;
 
-    void *(*cls)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
-    void *(*sel)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
-    void *(*send)(void *, void *) = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    mute_class = dlsym(RTLD_DEFAULT, "objc_getClass");
+    mute_sel = dlsym(RTLD_DEFAULT, "sel_registerName");
+    mute_send = dlsym(RTLD_DEFAULT, "objc_msgSend");
     void *(*method)(void *, void *) = dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
+    const char *(*encoding)(void *) = dlsym(RTLD_DEFAULT, "method_getTypeEncoding");
+    void *(*implementation)(void *) = dlsym(RTLD_DEFAULT, "method_getImplementation");
     void *(*replace)(void *, void *) = dlsym(RTLD_DEFAULT, "method_setImplementation");
     void *(*string)(void *, const char *, unsigned) = dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
-    if (!cls || !sel || !send || !method || !replace || !string)
+    if (!mute_class || !mute_sel || !mute_send || !method || !encoding || !implementation ||
+        !replace || !string)
         return;
 
-    void *media = cls("SBMediaController");
-    void *setter = sel("setRingerMuted:");
-    void *m = method(media, setter);
-    defaults = send(cls("NSUserDefaults"), sel("standardUserDefaults"));
-    if (!m || !defaults)
+    void *board = mute_class("SpringBoard");
+    void *m = board ? method(board, mute_sel("ringerChanged:")) : NULL;
+    const char *types = m ? encoding(m) : NULL;
+    if (!types || strcmp(types, "v12@0:4i8") || !(ringer_changed = implementation(m)))
         return;
     mute_key = string(NULL, "SkeuseMutedSinceBoot", kCFStringEncodingUTF8);
     if (!mute_key)
         return;
 
     boot_time = boot.tv_sec;
-    save_integer = (void *)send;
-    save_sel = sel("setInteger:forKey:");
-    long (*read_integer)(void *, void *, void *) = (void *)send;
-    set_muted = replace(m, remember_mute);
-    if (read_integer(defaults, sel("integerForKey:"), mute_key) == boot_time) {
-        void *controller = send(media, sel("sharedInstance"));
-        if (controller)
-            set_muted(controller, setter, 1);
-    }
+    void *original = replace(m, remember_switch);
+    if (!original)
+        return;
+    ringer_changed = original;
+    dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                     dispatch_get_main_queue(), NULL, restore_mute);
 }
 
 __attribute__((constructor))
 static void skeuse_enhancements_prefs_init(void) {
     const char *prog = getprogname();
     if (prog && !strcmp(prog, "SpringBoard")) {
-        dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
-                         dispatch_get_main_queue(), NULL, restore_mute);
+        init_mute();
         return;
     }
     if (!prog || strcmp(prog, "Preferences") != 0)
