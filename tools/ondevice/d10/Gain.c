@@ -29,8 +29,6 @@ static int output(U dev, const void *now, const List *in, const void *it, List *
             s->bytes = out->b[0].bytes;
             s->bufferchannels = out->b[0].channels;
         }
-        if (out->count != 1 || out->b[0].channels != 2)
-            return rc;
         U active = 0, n = render(out, p->bits, p->gain, target, &active);
         if (n) {
             p->gain = target;
@@ -66,14 +64,14 @@ int AudioDeviceCreateIOProcID(U dev, Proc proc, P arg, P *result) {
             memcpy(s->uid, name, sizeof name);
         s->starts++;
         U stream = 0;
-        if (!strcmp(name, "VAD Aggregate Device UID 1") &&
+        if ((!strcmp(name, "VAD Aggregate Device UID 1") || !strcmp(name, "Speaker")) &&
             property(h, dev, 'stm#', 'outp', &stream, sizeof stream) &&
             property(h, stream, 'sfmt', 'glob', &f, sizeof f)) {
             s->fmt = f.format;
             s->flags = f.flags;
             s->bits = f.bits;
             s->channels = f.channels;
-            if (f.format == 'lpcm' && f.rate == 48000 && !(f.flags & 2) && f.channels == 2 &&
+            if (f.format == 'lpcm' && f.rate == 48000 && !(f.flags & 2) && (f.channels == 1 || f.channels == 2) &&
                 (f.bits == 16 && (f.flags & 5) == 4) &&
                 f.bpf == ((f.flags & 32) ? 1 : f.channels) * f.bits / 8) {
                 for (int i = 0; i < 8; i++) {

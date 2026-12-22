@@ -1,3 +1,5 @@
+#include <dispatch/dispatch.h>
+#include <sys/sysctl.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -85,9 +87,63 @@ static void *skeuse_prefs_specifiers(void *self, void *sel) {
     return specs;
 }
 
+static void (*set_muted)(void *, void *, signed char);
+static void (*save_integer)(void *, void *, long, void *);
+static void *defaults, *mute_key, *save_sel;
+static long boot_time;
+
+static void remember_mute(void *self, void *cmd, signed char muted) {
+    set_muted(self, cmd, muted);
+    save_integer(defaults, save_sel, muted ? boot_time : 0, mute_key);
+}
+
+static void restore_mute(void *context) {
+    int (*query)(int *, unsigned, void *, size_t *, void *, size_t) = dlsym(RTLD_DEFAULT, "sysctl");
+    int mib[] = {CTL_KERN, KERN_BOOTTIME};
+    struct timeval boot;
+    size_t size = sizeof boot;
+    if (!query || query(mib, 2, &boot, &size, NULL, 0) || boot.tv_sec <= 0)
+        return;
+
+    void *(*cls)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
+    void *(*sel)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
+    void *(*send)(void *, void *) = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    void *(*method)(void *, void *) = dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
+    void *(*replace)(void *, void *) = dlsym(RTLD_DEFAULT, "method_setImplementation");
+    void *(*string)(void *, const char *, unsigned) = dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
+    if (!cls || !sel || !send || !method || !replace || !string)
+        return;
+
+    void *media = cls("SBMediaController");
+    void *setter = sel("setRingerMuted:");
+    void *m = method(media, setter);
+    defaults = send(cls("NSUserDefaults"), sel("standardUserDefaults"));
+    if (!m || !defaults)
+        return;
+    mute_key = string(NULL, "SkeuseMutedSinceBoot", kCFStringEncodingUTF8);
+    if (!mute_key)
+        return;
+
+    boot_time = boot.tv_sec;
+    save_integer = (void *)send;
+    save_sel = sel("setInteger:forKey:");
+    long (*read_integer)(void *, void *, void *) = (void *)send;
+    set_muted = replace(m, remember_mute);
+    if (read_integer(defaults, sel("integerForKey:"), mute_key) == boot_time) {
+        void *controller = send(media, sel("sharedInstance"));
+        if (controller)
+            set_muted(controller, setter, 1);
+    }
+}
+
 __attribute__((constructor))
 static void skeuse_enhancements_prefs_init(void) {
     const char *prog = getprogname();
+    if (prog && !strcmp(prog, "SpringBoard")) {
+        dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                         dispatch_get_main_queue(), NULL, restore_mute);
+        return;
+    }
     if (!prog || strcmp(prog, "Preferences") != 0)
         return;
 

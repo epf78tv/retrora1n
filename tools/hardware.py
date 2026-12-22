@@ -120,6 +120,18 @@ def profiles(stage, donor):
             if machine not in machines:
                 machines.append(machine)
         file.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    itdb = "com.apple.itdbprep.server.plist"
+    backup = stage / ".skeuse_backup/disabled_daemons" / itdb
+    if backup.is_file() and not (stage / JOBS / itdb).exists():
+        shutil.copyfile(backup, stage / JOBS / itdb)
+    (stage / "private/var/root/Library/com.apple.itunesstored").mkdir(parents=True, exist_ok=True)
+
+    settings = stage / "Applications/Preferences.app/Skeuse.plist"
+    if settings.is_file():
+        prefs = plistlib.loads(settings.read_bytes())
+        prefs["items"] = [item for item in prefs["items"] if item.get("key") != "safari"]
+        settings.write_bytes(plistlib.dumps(prefs, fmt=plistlib.FMT_BINARY))
+
     bkd_job = {
         "Label": "com.skeuse.biometrickitd10",
         "ProgramArguments": ["/usr/libexec/skeuse_biometrickitd10"],

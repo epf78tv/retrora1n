@@ -74,6 +74,59 @@ static void reap(H6Stream *st) {
         waitpid(st->child, NULL, 0);
     }
 }
+static void d10_stop_torch_child(H6Stream *st) {
+    if (st->torch_fd >= 0) {
+        close(st->torch_fd);
+        st->torch_fd = -1;
+    }
+    if (st->torch_child > 1) {
+        for (int i = 0; i < 20; i++) {
+            if (waitpid(st->torch_child, NULL, 1) != 0) {
+                st->torch_child = 0;
+                return;
+            }
+            usleep(10000);
+        }
+        kill(st->torch_child, 15);
+        waitpid(st->torch_child, NULL, 0);
+        st->torch_child = 0;
+    }
+}
+static void d10_set_standalone_torch(H6Stream *st, unsigned milli) {
+    if (st->channel != 0)
+        return;
+    d10_stop_torch_child(st);
+    if (!milli)
+        return;
+    int fd[2];
+    void *act = NULL;
+    if (socketpair(1, 1, 0, fd))
+        return;
+    char lvl[16];
+    int n = 0;
+    unsigned v = milli > 1000 ? 1000 : milli;
+    char tmp[16];
+    do { tmp[n++] = (char)('0' + (v % 10)); v /= 10; } while (v);
+    for (int i = 0; i < n; i++) lvl[i] = tmp[n - 1 - i];
+    lvl[n] = '\0';
+    int err = -1;
+    if (fd[0] >= 3 && fd[1] >= 3 && !posix_spawn_file_actions_init(&act)) {
+        char *av[] = {"/private/var/db/skeuse-d10-camera/h9stream", "t", lvl, NULL};
+        char *env[] = {"PATH=/bin:/usr/bin:/usr/sbin:/sbin", "HOME=/var/mobile", NULL};
+        if (!posix_spawn_file_actions_adddup2(&act, fd[1], 0) &&
+            !posix_spawn_file_actions_addclose(&act, fd[0]) &&
+            !posix_spawn_file_actions_addclose(&act, fd[1]))
+            err = posix_spawn(&st->torch_child, av[0], &act, NULL, av, env);
+        posix_spawn_file_actions_destroy(&act);
+    }
+    close(fd[1]);
+    if (err) {
+        close(fd[0]);
+        st->torch_child = 0;
+    } else {
+        st->torch_fd = fd[0];
+    }
+}
 static void *pump(void *arg) {
     H6Stream *st = arg;
     unsigned w = st->out_w, h = st->out_h;
@@ -90,13 +143,27 @@ static void *pump(void *arg) {
     p_CFDictionarySetValue(attrs, *p_kCVPixelBufferIOSurfacePropertiesKey, props);
     p_CFRelease(props);
     while (st->running) {
-        if (p_CMBufferQueueGetBufferCount(st->preview_queue) >= 4 && !st->still_pending) {
+        if (!st->channel && __atomic_exchange_n(&st->pending_torch, 0, __ATOMIC_ACQ_REL)) {
+            uint32_t treq[3] = {0x534e4554, __atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE), 0};
+            uint32_t tack[3];
+            if (write(st->fd, treq, 12) != 12 || read_data(st->fd, tack, 12))
+                break;
+        }
+        if (p_CMBufferQueueGetBufferCount(st->preview_queue) >= 4 &&
+            !__atomic_load_n(&st->pending_still, __ATOMIC_ACQUIRE)) {
             usleep(20000);
             continue;
         }
 
-        req[0] = __atomic_exchange_n(&st->pending_af, 0, __ATOMIC_ACQ_REL)
-                     ? 0x534e454d : 0x534e454c;
+        unsigned shot = __atomic_exchange_n(&st->pending_still, 0, __ATOMIC_ACQ_REL);
+        unsigned fl = shot && !st->channel ? shot - 1u : 0;
+        if (fl == 1)
+            req[0] = 0x534e4546;
+        else if (fl == 2)
+            req[0] = 0x534e4541;
+        else
+            req[0] = __atomic_exchange_n(&st->pending_af, 0, __ATOMIC_ACQ_REL)
+                         ? 0x534e454d : 0x534e454c;
         if (write(st->fd, req, 12) != 12 || read_data(st->fd, header, 12) || header[0] != req[0] ||
             header[1] != w || header[2] != h)
             break;
@@ -157,8 +224,7 @@ static void *pump(void *arg) {
             }
         }
 
-        if (st->still_pending) {
-            st->still_pending = 0;
+        if (shot) {
             st->still_count++;
             CMSampleBufferRef still_sbuf = NULL;
             OSStatus err = p_CMSampleBufferCreateForImageBuffer(
@@ -218,7 +284,11 @@ static OSStatus h6_stream_start(FigCaptureStreamRef ref) {
         st->active_fmt_desc = NULL;
     }
     st->frame_count = st->still_pending = 0;
+    __atomic_store_n(&st->pending_still, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&st->pending_af, !st->channel, __ATOMIC_RELEASE);
+    d10_stop_torch_child(st);
+    if (!st->channel && __atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE) > 0)
+        __atomic_store_n(&st->pending_torch, 1, __ATOMIC_RELEASE);
     if (launch_h9(st)) {
         pthread_mutex_unlock(&st->lock);
         return -1;

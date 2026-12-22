@@ -48,12 +48,15 @@ int main(int argc, char **argv) {
             P route = 0;
             U size = sizeof route;
             char name[96] = {0};
-            if (!info('rout', &size, &route) && route &&
-                CFStringGetCString(route, name, sizeof name, 0x08000100))
-                s->speaker = (!strcmp(name, "Speaker") || !strcmp(name, "SpeakerAndMicrophone") ||
-                              !strcmp(name, "BuiltInSpeaker"))
-                                 ? 1
-                                 : 2;
+            if (!info('rout', &size, &route) && route) {
+                if (CFStringGetCString(route, name, sizeof name, 0x08000100)) {
+                    int ext = strstr(name, "Head") || strstr(name, "Bluetooth") ||
+                              strstr(name, "AirPlay") || strstr(name, "LineOut") ||
+                              strstr(name, "USB") || strstr(name, "HDMI");
+                    s->speaker = ext ? 2 : 1;
+                }
+                CFRelease(route);
+            }
             U v = level(x);
             if (v != s->level)
                 s->changes++;

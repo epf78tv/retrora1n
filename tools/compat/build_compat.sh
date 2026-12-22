@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cc=(xcrun clang -target armv7s-apple-ios6.0 -O1 -marm -fblocks -fno-stack-protector -Wall -Wno-incompatible-sysroot)
-for f in skeuse_enhancements skeuse_ios7api skeuse_sbfix skeuse_mtpower skeuse_appstore skeuse_ca_flush skeuse_weather skeuse_stocks skeuse_veteris skeuse_tweaks skeuse_camtrace skeuse_maps skeuse_facetime skeuse_model5 skeuse_music libSkeuSE2FA libSkeuSESafari skeuse_compat skeuse_mtlc_client skeuse_gl_rowbytes skeuse_iosurface_align skeuse_prof skeuse_swaptrace skeuse_akslock; do
+for f in skeuse_enhancements skeuse_ios7api skeuse_sbfix skeuse_mtpower skeuse_appstore skeuse_ca_flush skeuse_weather skeuse_stocks skeuse_veteris skeuse_tweaks skeuse_camtrace skeuse_maps skeuse_facetime skeuse_model5 skeuse_music libSkeuSE2FA skeuse_compat skeuse_mtlc_client skeuse_gl_rowbytes skeuse_iosurface_align skeuse_prof skeuse_swaptrace skeuse_akslock; do
   "${cc[@]}" -c "$f.c" -o "$T/$f.o"
 done
 "${cc[@]}" -c ../ondevice/d10/skeuse_disp_scale.c -o "$T/skeuse_disp_scale.o"

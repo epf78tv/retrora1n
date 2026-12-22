@@ -289,6 +289,8 @@ static CFStringRef *p_kFigCaptureStreamProperty_LockAENow;
 static CFStringRef *p_kFigCaptureStreamProperty_UnlockAENow;
 static CFStringRef *p_kFigCaptureStreamProperty_LockAWBNow;
 static CFStringRef *p_kFigCaptureStreamProperty_UnlockAWBNow;
+static CFStringRef *p_kFigCaptureStreamProperty_TorchLevel;
+static CFStringRef *p_kFigCaptureStreamProperty_FlashMode;
 
 static CFStringRef *p_kFigCapturePortType_Camera;
 static CFStringRef *p_kFigCapturePortType_FrontFacingCamera;
@@ -491,6 +493,8 @@ static int resolve_all_symbols(void) {
     OPT_SYM(hMT, kFigCaptureStreamProperty_UnlockAENow);
     OPT_SYM(hMT, kFigCaptureStreamProperty_LockAWBNow);
     OPT_SYM(hMT, kFigCaptureStreamProperty_UnlockAWBNow);
+    OPT_SYM(hMT, kFigCaptureStreamProperty_TorchLevel);
+    OPT_SYM(hMT, kFigCaptureStreamProperty_FlashMode);
 
     REQ_SYM(hMT, kFigCapturePortType_Camera);
     REQ_SYM(hMT, kFigCapturePortType_FrontFacingCamera);
@@ -706,6 +710,12 @@ typedef struct H6Stream {
     uint32_t             frame_count;
 #ifdef SKEUSE_D10
     unsigned             pending_af;
+    unsigned             pending_torch;
+    unsigned             torch_milli;
+    unsigned             pending_still; /* 0 idle; 1 off; 2 on; 3 auto. */
+    int32_t              flash_mode;
+    int                  torch_fd;
+    int                  torch_child;
 #endif
     bool                 focus_window_changed;
     unsigned             focus_frames;
@@ -1903,6 +1913,18 @@ static OSStatus h6_stream_copy_property(CMBaseObjectRef obj, CFStringRef key,
         return 0;
     }
     extern int strcmp(const char *, const char *);
+#ifdef SKEUSE_D10
+    if (st->channel == 0 && (key_eq(key, p_kFigCaptureStreamProperty_TorchLevel) || strcmp(kname, "TorchLevel") == 0)) {
+        float lvl = (float)__atomic_load_n(&st->torch_milli, __ATOMIC_ACQUIRE) * 0.001f;
+        *(CFTypeRef *)valueOut = p_CFNumberCreate(NULL, kCFNumberFloat32Type, &lvl);
+        return 0;
+    }
+    if (st->channel == 0 && (key_eq(key, p_kFigCaptureStreamProperty_FlashMode) || strcmp(kname, "FlashMode") == 0)) {
+        const char *mode = st->flash_mode == 1 ? "ForceFlashOn" : st->flash_mode == 2 ? "Auto" : "ForceFlashOff";
+        *(CFTypeRef *)valueOut = p_CFStringCreateWithCString(NULL, mode, 0x08000100);
+        return 0;
+    }
+#endif
     if (strcmp(kname, "ColorPrimaries") == 0 && p_kCVImageBufferColorPrimaries_ITU_R_709_2 && *p_kCVImageBufferColorPrimaries_ITU_R_709_2) {
         *(CFTypeRef *)valueOut = p_CFRetain(*p_kCVImageBufferColorPrimaries_ITU_R_709_2);
         h6log("[h6isp] Stream[%u] CopyProperty(%s) -> ITU_R_709_2\n", st->channel, kname);
@@ -1940,6 +1962,12 @@ static OSStatus h6_stream_copy_property(CMBaseObjectRef obj, CFStringRef key,
         add_supported_prop(d, p_kFigCaptureStreamProperty_AEEnabled, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Boolean);
         add_supported_prop(d, p_kFigCaptureStreamProperty_AWBEnabled, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Boolean);
         add_supported_prop(d, p_kFigCaptureStreamProperty_AutoFocusNow, p_kFigCapturePropertyReadWriteStatus_WriteOnly, p_kFigCapturePropertyType_Boolean);
+#ifdef SKEUSE_D10
+        if (st->channel == 0) {
+            add_supported_prop(d, p_kFigCaptureStreamProperty_TorchLevel, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Number);
+            add_supported_prop(d, p_kFigCaptureStreamProperty_FlashMode, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_String);
+        }
+#endif
         *(CFTypeRef *)valueOut = d;
         h6log("[h6isp] Stream[%u] CopyProperty(%s) -> dict\n", st->channel, kname);
         return 0;
@@ -1965,6 +1993,22 @@ static void stream_send_3a_cmd(H6Stream *st, uint16_t opcode, const char *name) 
         isp_send_cmd(dev->conn, &cmd, sizeof(cmd), name);
     }
     pthread_mutex_unlock(&dev->isp_lock);
+}
+#endif
+
+#ifdef SKEUSE_D10
+static int32_t cf_to_flash_mode(CFTypeRef value) {
+    extern int strcmp(const char *, const char *);
+    if (!value) return 0;
+    int32_t m = 0;
+    if (cf_to_i32(value, &m)) return m;
+    if (p_CFGetTypeID(value) == p_CFStringGetTypeID()) {
+        char s[64];
+        cfstr_to_cstr((CFStringRef)value, s, sizeof(s));
+        if (strcmp(s, "ForceFlashOn") == 0 || strcmp(s, "On") == 0 || strcmp(s, "FlashModeOn") == 0 || strcmp(s, "1") == 0) return 1;
+        if (strcmp(s, "Auto") == 0 || strcmp(s, "FlashModeAuto") == 0 || strcmp(s, "2") == 0) return 2;
+    }
+    return 0;
 }
 #endif
 
@@ -2017,9 +2061,22 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     }
 
     if (key_eq(key, p_kFigCaptureStreamProperty_StillImageCaptureNow)) {
+#ifdef SKEUSE_D10
+        int32_t fl = st->flash_mode;
+        if (value && p_CFGetTypeID(value) == p_CFDictionaryGetTypeID()) {
+            CFStringRef fk = p_CFStringCreateWithCString(NULL, "FlashMode", 0x08000100);
+            if (fk) {
+                CFTypeRef fv = p_CFDictionaryGetValue((CFDictionaryRef)value, fk);
+                if (fv) fl = cf_to_flash_mode(fv);
+                p_CFRelease(fk);
+            }
+        }
+        __atomic_store_n(&st->pending_still, (fl == 1 || fl == 2) ? (unsigned)fl + 1u : 1u, __ATOMIC_RELEASE);
+#else
         pthread_mutex_lock(&st->lock);
         st->still_pending = 1;
         pthread_mutex_unlock(&st->lock);
+#endif
         h6log("[h6isp] Stream[%u] SetProperty(%s) -> stillPending=1\n", st->channel, kname);
         return 0;
     }
@@ -2094,6 +2151,33 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     }
 
     extern int strcmp(const char *, const char *);
+#ifdef SKEUSE_D10
+    if (st->channel == 0 && (key_eq(key, p_kFigCaptureStreamProperty_TorchLevel) || strcmp(kname, "TorchLevel") == 0 || strcmp(kname, "TorchMode") == 0)) {
+        float lvl = 0.0f;
+        if (value && p_CFGetTypeID(value) == p_CFNumberGetTypeID()) {
+            p_CFNumberGetValue((CFNumberRef)value, kCFNumberFloat32Type, &lvl);
+        } else if (value && p_CFGetTypeID(value) == p_CFStringGetTypeID()) {
+            char s[32];
+            cfstr_to_cstr((CFStringRef)value, s, sizeof(s));
+            if (strcmp(s, "On") == 0 || strcmp(s, "1") == 0) lvl = 1.0f;
+        }
+        if (lvl < 0.0f) lvl = 0.0f;
+        if (lvl > 1.0f) lvl = 1.0f;
+        unsigned milli = (unsigned)(lvl * 1000.0f + 0.5f);
+        __atomic_store_n(&st->torch_milli, milli, __ATOMIC_RELEASE);
+        pthread_mutex_lock(&st->lock);
+        if (st->running)
+            __atomic_store_n(&st->pending_torch, 1, __ATOMIC_RELEASE);
+        else
+            d10_set_standalone_torch(st, milli);
+        pthread_mutex_unlock(&st->lock);
+        return 0;
+    }
+    if (st->channel == 0 && (key_eq(key, p_kFigCaptureStreamProperty_FlashMode) || strcmp(kname, "FlashMode") == 0)) {
+        st->flash_mode = cf_to_flash_mode(value);
+        return 0;
+    }
+#endif
     if (st->channel == 0 && st->dev && strcmp(kname, "AFWindowParams") == 0) {
         pthread_mutex_lock(&st->lock);
         st->focus_window_changed = true;
@@ -2143,6 +2227,9 @@ __attribute__((unused)) static OSStatus h6_stream_invalidate(CMBaseObjectRef obj
     if (!st) return 0;
     h6log("[h6isp] Stream[%u] Invalidate\n", st->channel);
     if (st->running) h6_stream_stop(obj);
+#ifdef SKEUSE_D10
+    d10_stop_torch_child(st);
+#endif
     return 0;
 }
 
@@ -2151,6 +2238,9 @@ static void h6_stream_finalize(CMBaseObjectRef obj) {
     if (!st) return;
     h6log("[h6isp] Stream[%u] Finalize\n", st->channel);
     if (st->running) h6_stream_stop(obj);
+#ifdef SKEUSE_D10
+    d10_stop_torch_child(st);
+#endif
     if (st->active_fmt_desc) { p_CFRelease(st->active_fmt_desc); st->active_fmt_desc = NULL; }
     if (st->preview_queue)   { p_CFRelease(st->preview_queue);   st->preview_queue = NULL; }
     if (st->still_queue)     { p_CFRelease(st->still_queue);     st->still_queue = NULL; }
@@ -2262,6 +2352,9 @@ static OSStatus create_h6_stream(CFAllocatorRef alloc, H6Device *dev, uint32_t c
     st->max_fps     = 30;
     st->ae_enabled  = 1;
     st->awb_enabled = 1;
+#ifdef SKEUSE_D10
+    st->torch_fd    = -1;
+#endif
     pthread_mutex_init(&st->lock, NULL);
 
     if (init_stream_formats(st, channel) != 0) {

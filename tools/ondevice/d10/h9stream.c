@@ -27,6 +27,27 @@ typedef struct __attribute__((packed)) {
     int (*stop)(P);
 } Stream;
 
+static void set_torch(Base *base, P rear, float level) {
+    if (!base || !rear)
+        return;
+    P (*cfnum)(P, int, P) = dlsym(RTLD_DEFAULT, "CFNumberCreate");
+    void (*cfrel)(P) = dlsym(RTLD_DEFAULT, "CFRelease");
+    P (*cfstr)(P, const char *, unsigned) = dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
+    if (!cfnum || !cfrel)
+        return;
+    P *sym = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_TorchLevel");
+    P key = (sym && *sym) ? *sym : (cfstr ? cfstr(0, "TorchLevel", 0x08000100) : 0);
+    if (!key)
+        return;
+    P num = cfnum(0, 5, &level);
+    if (num) {
+        base->set(rear, key, num);
+        cfrel(num);
+    }
+    if (!sym || !*sym)
+        cfrel(key);
+}
+
 static int serve(P queue, int pipefd, P rear, Base *base) {
     FN(void, CFRelease, (P));
     FN(int, usleep, (unsigned));
@@ -51,15 +72,38 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
     unsigned char *out = malloc(1920 * 1440 * 4);
     uint32_t req[3] = {0};
     int served = 0;
+    float torch = 0.0f;
+    int last_luma = 128;
     P *autofocus = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_AutoFocusNow");
     P *yes = dlsym(RTLD_DEFAULT, "kCFBooleanTrue");
-    while (out && read(0, req, 12) == 12 && (req[0] == 0x534e454c || req[0] == 0x534e454d) && req[1] >= 32 &&
-           req[1] <= 1920 && req[2] >= 32 && req[2] <= 1440) {
+    while (out && read(0, req, 12) == 12) {
+        if (req[0] == 0x534e4554) {
+            torch = req[1] > 1000 ? 1.0f : (float)req[1] * 0.001f;
+            if (rear)
+                set_torch(base, rear, torch);
+            if (write(pipefd, req, 12) != 12)
+                break;
+            continue;
+        }
+        if ((req[0] != 0x534e454c && req[0] != 0x534e454d &&
+             req[0] != 0x534e4546 && req[0] != 0x534e4541) ||
+            req[1] < 32 || req[1] > 1920 || req[2] < 32 || req[2] > 1440)
+            break;
         if (req[0] == 0x534e454d && rear) {
             int error = autofocus && *autofocus && yes && *yes
                             ? base->set(rear, *autofocus, *yes) : -1;
             if (error)
                 fprintf(stderr, "H9 autofocus unavailable (%d)\n", error);
+        }
+        int fire_flash = rear && (req[0] == 0x534e4546 || (req[0] == 0x534e4541 && last_luma < 65));
+        if (fire_flash) {
+            set_torch(base, rear, 1.0f);
+            for (int d = 0; d < 7; d++) {
+                usleep(20000);
+                P stale = CMBufferQueueDequeueAndRetain(queue);
+                if (stale)
+                    CFRelease(stale);
+            }
         }
         P sb = 0;
         for (int retry = 0; retry < 125 && !sb; retry++) {
@@ -67,8 +111,11 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
             if (!sb)
                 usleep(16000);
         }
-        if (!sb)
+        if (!sb) {
+            if (fire_flash)
+                set_torch(base, rear, torch);
             break;
+        }
         for (int drain = 0; drain < 4; drain++) {
             P more = CMBufferQueueDequeueAndRetain(queue);
             if (!more)
@@ -76,6 +123,8 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
             CFRelease(sb);
             sb = more;
         }
+        if (fire_flash)
+            set_torch(base, rear, torch);
         P pb = CMSampleBufferGetImageBuffer(sb);
         if (!pb || CVPixelBufferGetPlaneCount(pb) != 2 ||
             CVPixelBufferGetPixelFormatType(pb) != '420v' || CVPixelBufferLockBaseAddress(pb, 1)) {
@@ -96,6 +145,7 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
             break;
         }
         Y += 64;
+        last_luma = Y[(h / 2) * sy + (w / 2)];
         unsigned char *UV = Y + w * h;
 
         unsigned ow = req[1], oh = req[2];
@@ -141,6 +191,8 @@ static int serve(P queue, int pipefd, P rear, Base *base) {
         served++;
     }
 
+    if (rear && torch > 0.0f)
+        set_torch(base, rear, 0.0f);
     free(out);
     return served ? 0 : 1;
 }
@@ -189,13 +241,79 @@ done:
     return rc;
 }
 
+static int torch_hold(P device, unsigned milli) {
+    FN(VT *, CMBaseObjectGetVTable, (P));
+    FN(P, CFArrayGetValueAtIndex, (P, long));
+    FN(long, CFArrayGetCount, (P));
+    FN(void, CFRelease, (P));
+    FN(P, CFNumberCreate, (P, int, P));
+    FN(P, CMBufferQueueDequeueAndRetain, (P));
+    FN(int, poll, (P, unsigned, int));
+    FN(long, read, (int, void *, long));
+    P *streams = dlsym(RTLD_DEFAULT, "kFigCaptureDeviceProperty_StreamArray");
+    P *buffers = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_BufferQueue");
+    P *format = dlsym(RTLD_DEFAULT, "kFigCaptureStreamProperty_FormatIndex");
+    if (!streams || !*streams || !buffers || !*buffers || !format || !*format)
+        return 2;
+    VT *vt = CMBaseObjectGetVTable(device);
+    P arr = 0, q = 0;
+    if (!vt || !vt->base || !vt->base->copy || vt->base->copy(device, *streams, 0, &arr) || !arr)
+        return 3;
+    int rc = 4;
+    if (CFArrayGetCount(arr) > 0) {
+        P st = CFArrayGetValueAtIndex(arr, 0);
+        VT *v = CMBaseObjectGetVTable(st);
+        Stream *op = v ? v->stream : 0;
+        if (v && v->base && v->base->set && v->base->copy && op && op->start && op->stop) {
+            if (v->base->copy(st, *buffers, 0, &q) || !q)
+                goto done;
+            int idx = 3;
+            P val = CFNumberCreate(0, 3, &idx);
+            if (!val)
+                goto done;
+            int mode = v->base->set(st, *format, val);
+            CFRelease(val);
+            if (mode || op->start(st))
+                goto done;
+            float lvl = milli > 1000 ? 1.0f : (float)milli * 0.001f;
+            set_torch(v->base, st, lvl);
+            rc = 0;
+            char b;
+            for (;;) {
+                struct { int fd; short events, revents; } input = {0, 1, 0};
+                int ready = poll(&input, 1, 33);
+                long r = ready > 0 ? read(0, &b, 1) : 1;
+                if (ready < 0 || r < 0) {
+                    rc = 1;
+                    break;
+                }
+                if (r == 0)
+                    break;
+                if (q) {
+                    P sb = CMBufferQueueDequeueAndRetain(q);
+                    if (sb)
+                        CFRelease(sb);
+                }
+            }
+            set_torch(v->base, st, 0.0f);
+            op->stop(st);
+        }
+    }
+done:
+    if (q)
+        CFRelease(q);
+    CFRelease(arr);
+    return rc;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 3 || !argv[1][0] || argv[1][1] || (*argv[1] != '0' && *argv[1] != '1'))
+    int is_torch = argc == 3 && argv[1][0] == 't' && !argv[1][1];
+    if (!is_torch && (argc != 3 || !argv[1][0] || argv[1][1] || (*argv[1] != '0' && *argv[1] != '1')))
         return 2;
     FN(int, dup, (int));
     FN(int, dup2, (int, int));
-    int pipefd = dup(1);
-    if (pipefd < 0 || dup2(2, 1) < 0)
+    int pipefd = is_torch ? -1 : dup(1);
+    if (!is_torch && (pipefd < 0 || dup2(2, 1) < 0))
         return 1;
     const char *p[] = {"/usr/lib/libMobileGestalt.dylib",
                        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
@@ -213,7 +331,15 @@ int main(int argc, char **argv) {
     P dev = 0;
     if (H9ISPCaptureDeviceCreate(0, 0, &dev) || !dev)
         return 3;
-    int rc = capture(dev, argv[1][0] - '0', pipefd);
+    int rc;
+    if (is_torch) {
+        unsigned milli = 0;
+        for (const char *q = argv[2]; *q >= '0' && *q <= '9'; q++)
+            milli = milli * 10u + (unsigned)(*q - '0');
+        rc = torch_hold(dev, milli);
+    } else {
+        rc = capture(dev, argv[1][0] - '0', pipefd);
+    }
     CFRelease(dev);
     return rc;
 }
