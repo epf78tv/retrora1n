@@ -314,14 +314,14 @@ def extract_var_tar_gz(ipsw_path, out_path, log=None):
 
 def _run_ssh(sshpass, remote_cmd, timeout=120, stdin_file=None):
     cmd = [
-        str(sshpass), "-e", "/usr/bin/ssh", "-p", str(SSH_PORT),
+        str(sshpass), "-p", "alpine", "/usr/bin/ssh", "-p", str(SSH_PORT),
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "root@127.0.0.1",
         "export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:$PATH; " + remote_cmd,
     ]
     res = subprocess.run(
         cmd, stdin=stdin_file if stdin_file is not None else subprocess.DEVNULL,
-        capture_output=True, timeout=timeout, env=dict(os.environ, SSHPASS="alpine"),
+        capture_output=True, timeout=timeout,
     )
     return res.returncode, (res.stdout + res.stderr).decode("utf-8", "replace")
 
