@@ -39,9 +39,9 @@ def mounted(dmg, *, owners):
         if not mount.is_mount():
             mount.rmdir()
 
-def volumes(inputs, stock, donor, output, release, ipsw):
+def volumes(inputs, stock, donor, output, release, ipsw, cellular):
     with mounted(stock, owners=True) as original, mounted(donor, owners=False) as hardware:
-        board.configure(inputs, original, hardware, release, ipsw)
+        board.configure(inputs, original, hardware, release, ipsw, cellular)
         subprocess.run([
             sys.executable, "-B", TOOLS / "build_flash_image.py",
             "--stock-mount", original, "--staging", inputs / "stage_d10",
@@ -49,7 +49,7 @@ def volumes(inputs, stock, donor, output, release, ipsw):
             "--out", output,
         ], check=True)
 
-def build(cache, offline, output):
+def build(cache, offline, output, cellular=False):
     if sys.platform != "darwin" or sys.version_info < (3, 10):
         raise ValueError("macOS with Python 3.10+ required")
     for tool in ("xcrun", "codesign", "hdiutil"):
@@ -73,7 +73,7 @@ def build(cache, offline, output):
                 raise ValueError("unexpected iOS 6 rootfs image")
         donor = work / "donor.dmg"
         sources.unpack(ipsw, member, donor)
-        volumes(work, stock, donor, work / "volumes", release, ipsw)
+        volumes(work, stock, donor, work / "volumes", release, ipsw, cellular)
         system = work / "system.dmg"
         image.build_os_dmg(work, system, work / "volumes")
         print("Patching D10 kernelcache...", flush=True)
@@ -147,9 +147,12 @@ def main(argv=None):
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--cellular", action="store_true", help="build with experimental cellular support")
     args = parser.parse_args(argv)
     if args.action == "boot" and args.archive:
         parser.error("boot does not take an archive path")
+    if args.cellular and args.action != "build":
+        parser.error("--cellular is only for build")
     if args.action in ("fetch", "build") and args.archive:
         parser.error("archive path is only for check, install, or fix-var")
     if args.action in ("install", "fix-var") and args.archive is None and args.out == DEFAULT_OUTPUT:
@@ -164,7 +167,7 @@ def main(argv=None):
     elif args.action == "fetch":
         fetch(cache, args.offline)
     elif args.action == "build":
-        build(cache, args.offline, args.out.absolute())
+        build(cache, args.offline, args.out.absolute(), args.cellular)
     elif args.action == "install":
         install(cache, archive.absolute(), args.offline)
     elif args.action == "fix-var":

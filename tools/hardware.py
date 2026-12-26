@@ -73,21 +73,24 @@ def replace_board(path, offsets):
             stream.seek(offset)
             stream.write(b"D10\0")
 
-def profiles(stage, donor):
+def profiles(stage, donor, cellular):
     board = stage / "System/Library/CoreServices/SpringBoard.app"
     config = plistlib.loads((board / "N41AP.plist").read_bytes())
     capabilities = config["capabilities"]
-    for key in ("telephony", "any-telephony", "cellular-data", "mms", "sms",
-                "personal-hotspot", "3Gvenice", "telephony-maximum-generation"):
-        capabilities.pop(key, None)
-    capabilities["device-name"] = "iPod"
-    capabilities["marketing-name"] = "iPod touch"
-    icons = config["iconState"]
-    bar = icons["buttonBar"]
-    if "com.apple.mobilephone" in bar:
-        bar[bar.index("com.apple.mobilephone")] = "com.apple.MobileSMS"
-        if "com.apple.MobileSMS" in icons["iconLists"][0]:
-            icons["iconLists"][0].remove("com.apple.MobileSMS")
+    if cellular:
+        capabilities["marketing-name"] = "iPhone 7"
+    else:
+        for key in ("telephony", "any-telephony", "cellular-data", "mms", "sms",
+                    "personal-hotspot", "3Gvenice", "telephony-maximum-generation"):
+            capabilities.pop(key, None)
+        capabilities["device-name"] = "iPod"
+        capabilities["marketing-name"] = "iPod touch"
+        icons = config["iconState"]
+        bar = icons["buttonBar"]
+        if "com.apple.mobilephone" in bar:
+            bar[bar.index("com.apple.mobilephone")] = "com.apple.MobileSMS"
+            if "com.apple.MobileSMS" in icons["iconLists"][0]:
+                icons["iconLists"][0].remove("com.apple.MobileSMS")
     sb_bytes = plistlib.dumps(config, fmt=plistlib.FMT_BINARY)
     for name in ("D10AP", "D101AP", "D10DEV", "D101DEV", "iPhone9,1", "iPhone9,3", "iPhone"):
         (board / (name + ".plist")).write_bytes(sb_bytes)
@@ -220,7 +223,7 @@ def patch_locationd(stage):
     path.chmod(0o755)
     return True
 
-def configure(inputs, stock, donor, release, ipsw):
+def configure(inputs, stock, donor, release, ipsw, cellular=False):
     import staging
 
     stage = inputs / "stage_d10"
@@ -229,11 +232,15 @@ def configure(inputs, stock, donor, release, ipsw):
     print("Building A10 GPU and board profiles...", flush=True)
     graphics(donor, stage, inputs)
     runtime(stage, donor, ipsw)
-    profiles(stage, donor)
+    profiles(stage, donor, cellular)
     print("Patching launchctl and locationd...", flush=True)
     launchctl = stage / "bin/launchctl"
     print(" ", d10_fixes.patch_launchctl_file(launchctl, stage / "bin/launchctl.orig"))
     patch_locationd(stage)
+    if cellular:
+        from cellular import add_cellular
+        print("Adding cellular support...", flush=True)
+        add_cellular(stage, donor)
 
     for path in stage.rglob("*"):
         name = str(path.relative_to(stage))

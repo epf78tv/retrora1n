@@ -1,0 +1,153 @@
+#!/bin/sh
+# Skeuse - iOS 6.1.4 on iPhone SE (1st gen, A9).
+# Copyright (C) 2026  KiwiOnGit
+# Co-authored (this file): Pavel Bibichenko
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 2 of the License, or
+# (at your option) any later version.
+
+# Configure the next boot only. Run after the final Setup/activation step.
+set -eu
+PATH=/bin:/usr/bin:/sbin:/usr/sbin
+export PATH
+jobs=/System/Library/LaunchDaemons
+lite=$jobs/com.apple.CommCenterLite.plist
+job=$jobs/com.skeuse.commcenter10.plist
+saved=/.skeuse_backup/CommCenterLite.before-cc10
+start=/usr/libexec/skeuse_ccstart.plist
+src=/usr/share/skeuse/cellular
+dst=/Library/MobileSubstrate/DynamicLibraries
+files="SkeuseCTShared.dylib SkeuseCTShared.plist SkeuseCTSignal.dylib SkeuseCTSignal.plist SkeuseCTSMS.dylib SkeuseCTSMS.plist"
+
+fail() { echo "$*" >&2; exit 1; }
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+linked() { [ -L "$dst/$1" ] && [ "$(readlink "$dst/$1")" = "$src/$1" ]; }
+installed() {
+    case "$1" in
+        *.dylib) [ ! -L "$dst/$1" ] && [ -f "$dst/$1" ] && cmp -s "$src/$1" "$dst/$1" ;;
+        *) linked "$1" ;;
+    esac
+}
+unlink_extensions() {
+    for file in $files; do
+        if linked "$file" || installed "$file"; then rm "$dst/$file"; fi
+    done
+}
+
+case "${1:-}" in
+    enable|disable|status|data-enable|data-disable|data-status) ;;
+    *) fail "Usage: skeuse-cellular enable|disable|status|data-enable|data-disable|data-status" ;;
+esac
+[ "$(id -u)" = 0 ] || fail "Run as root"
+lock=/var/run/skeuse-cellular.lock
+mkdir "$lock" || fail "Cellular configuration is busy"
+trap 'rmdir "$lock"' EXIT
+if [ -f "$lite" ] && ! exists "$job" && ! exists "$saved"; then
+    state=disabled
+elif [ -f "$saved" ] && ! exists "$lite" && cmp -s "$job" "$start"; then
+    state=enabled
+else
+    fail "Unexpected CommCenter configuration. Check the launch jobs and backup."
+fi
+# Packet data is a separate opt-in. Never replace an unrelated job.
+data_job=$jobs/com.skeuse.data.plist
+data_src=/usr/libexec/com.skeuse.data.plist
+data_state=disabled
+if exists "$data_job"; then
+    data_state=unknown
+    if [ ! -L "$data_job" ] && cmp -s "$data_job" "$data_src"; then data_state=enabled; fi
+fi
+case "$1" in
+    data-status) echo "$data_state"; exit 0 ;;
+    data-enable|data-disable|disable)
+        [ "$data_state" != unknown ] || fail "Unexpected mobile data job" ;;
+esac
+case "$1" in
+    data-enable)
+        [ "$state" = enabled ] || fail "Enable cellular first"
+        [ -x /usr/libexec/skeuse_data ] && [ -s "$data_src" ] || fail "Missing mobile data files"
+        if [ "$data_state" = disabled ]; then
+            tmp=$(mktemp "$jobs/.skeuse-data.XXXXXX")
+            trap 'rm -f "$tmp"; rmdir "$lock"' EXIT
+            cp -p "$data_src" "$tmp"
+            mv "$tmp" "$data_job"
+        fi
+        echo enabled
+        exit 0 ;;
+    data-disable)
+        if [ "$data_state" = enabled ]; then rm "$data_job"; fi
+        echo disabled
+        exit 0 ;;
+esac
+case "$1:$state" in
+    status:*|disable:disabled) echo "$state"; exit 0 ;;
+esac
+
+if [ "$1" = enable ]; then
+    # Restoring always installs Apple's latest signed modem firmware.
+    if [ "$(sysctl -n hw.machine)" = iPhone9,1 ] && [ "${FORCE:-}" != 1 ]; then
+        fail "iPhone9,1 gets modem firmware that iOS 10 can't use (see README). Set FORCE=1 to try anyway."
+    fi
+    for tool in skeuse_ccwait skeuse_cc_launch skeuse_commcenter10 skeuse_ccstart.sh; do
+        [ -x "/usr/libexec/$tool" ] || fail "Missing $tool"
+    done
+    [ -s "$start" ] && [ -s /usr/libexec/skeuse_cc_service.plist ] || fail "Missing launch job"
+    ! exists "$jobs/com.skeuse.securityd10.plist" || fail "Incompatible securityd10 job"
+    for file in $files; do
+        [ -s "$src/$file" ] || fail "Missing $file"
+        if exists "$dst/$file" && ! linked "$file"; then
+            [ "$state" = enabled ] && installed "$file" || fail "Existing $file"
+        fi
+    done
+    mkdir -p "$dst"
+    # SpringBoard can read the linked plists but mapping __TEXT through
+    # a link to the data volume failed with EPERM on iOS 6.1.4.
+    stage=$(mktemp -d "$dst/.skeuse.XXXXXX")
+    added=
+    migrated=
+    rollback() {
+        if [ "$state" = disabled ]; then
+            if [ -f "$saved" ] && ! exists "$lite"; then mv "$saved" "$lite"; fi
+            rm -f "$jobs/.skeuse-ccstart.tmp"
+        fi
+        for file in $added; do rm -f "$dst/$file"; done
+        for file in $migrated; do ln -sf "$src/$file" "$dst/$file"; done
+        rm -rf "$stage"
+        rmdir "$lock"
+    }
+    trap rollback EXIT
+    for file in $files; do
+        installed "$file" && continue
+        case "$file" in
+            *.dylib) cp -p "$src/$file" "$stage/$file" ;;
+            *) ln -s "$src/$file" "$stage/$file" ;;
+        esac
+        if linked "$file"; then
+            migrated="$migrated $file"
+        else
+            added="$added $file"
+        fi
+        mv -f "$stage/$file" "$dst/$file"
+    done
+    rmdir "$stage"
+    if [ "$state" = disabled ]; then
+        cp -p "$start" "$jobs/.skeuse-ccstart.tmp"
+        mv "$lite" "$saved"
+        mv "$jobs/.skeuse-ccstart.tmp" "$job"
+    fi
+    trap 'rmdir "$lock"' EXIT
+    echo enabled
+else
+    mv "$job" "$jobs/.skeuse-ccstart.tmp"
+    if ! mv "$saved" "$lite"; then
+        mv "$jobs/.skeuse-ccstart.tmp" "$job"
+        fail "Could not restore CommCenterLite"
+    fi
+    rm "$jobs/.skeuse-ccstart.tmp"
+    if [ "$data_state" = enabled ]; then rm "$data_job"; fi
+    unlink_extensions
+    echo disabled
+fi
+sync

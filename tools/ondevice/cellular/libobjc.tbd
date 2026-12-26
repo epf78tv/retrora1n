@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# Copyright (C) 2026  KiwiOnGit
+# Co-authored (this file): Pavel Bibichenko
+# SPDX-License-Identifier: GPL-2.0-or-later
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /usr/lib/libobjc.A.dylib
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ ___objc_personality_v0, _class_getInstanceMethod, _method_getTypeEncoding, _method_setImplementation, _objc_autoreleasePoolPop, _objc_autoreleasePoolPush, _objc_enumerationMutation, _objc_getClass, _objc_msgSend, _objc_sync_enter, _objc_sync_exit, _sel_registerName ]
+...
