@@ -21,6 +21,9 @@ typedef int IOReturn;
 
 extern CFAllocatorRef kCFAllocatorDefault;
 extern CFStringRef CFStringCreateWithCString(CFAllocatorRef alloc, const char *cStr, uint32_t encoding);
+extern unsigned long CFGetTypeID(CFTypeRef cf);
+extern unsigned long CFDictionaryGetTypeID(void);
+extern const void *CFDictionaryGetValue(CFTypeRef dict, const void *key);
 extern void CFRelease(CFTypeRef cf);
 extern CFMutableDictionaryRef IOServiceMatching(const char *name);
 extern io_service_t IOServiceGetMatchingService(uint32_t masterPort, CFMutableDictionaryRef matching);
@@ -38,6 +41,11 @@ static void (*p_CFDictSetValue)(CFMutableDictionaryRef, const void *, const void
 static CFMutableArrayRef (*p_CFArrayCreate)(CFAllocatorRef, long, const void *);
 static void (*p_CFArrayAppend)(CFMutableArrayRef, const void *);
 static CFNumberRef (*p_CFNumberCreate)(CFAllocatorRef, int, const void *);
+static unsigned char (*p_CFNumberGetValue)(CFNumberRef, long, void *);
+static unsigned long (*p_CFNumberGetTypeID)(void);
+static CFTypeRef (*p_CFDataCreate)(CFAllocatorRef, const uint8_t *, long);
+static CFTypeRef (*p_CFPlistCreate)(CFAllocatorRef, CFTypeRef, unsigned long, long *, CFTypeRef *);
+static uint32_t (*p_notify_fd)(const char *, int *, int, int *);
 static IOReturn (*p_IORegSetCFProps)(io_object_t, CFTypeRef);
 static IOReturn (*p_IOConnectMapMemory64)(io_connect_t, uint32_t, uint32_t, uint64_t *, uint64_t *, uint32_t);
 static const void *p_kDictKeyCB, *p_kDictValCB, *p_kArrayCB;
@@ -45,6 +53,8 @@ static CFBooleanRef p_kTrue, p_kFalse;
 
 #define kCFStringEncodingUTF8 0x08000100u
 #define kCFNumberSInt32Type   3
+#define PREFS_PATH    "/var/mobile/Library/Preferences/com.skeuse.enhancements.plist"
+#define CLICK_CHANGED "com.skeuse.homebtn"
 
 static int resolve_syms(void) {
     *(void **)&p_CFDictCreate  = dlsym(RTLD_DEFAULT, "CFDictionaryCreateMutable");
@@ -52,6 +62,11 @@ static int resolve_syms(void) {
     *(void **)&p_CFArrayCreate = dlsym(RTLD_DEFAULT, "CFArrayCreateMutable");
     *(void **)&p_CFArrayAppend = dlsym(RTLD_DEFAULT, "CFArrayAppendValue");
     *(void **)&p_CFNumberCreate = dlsym(RTLD_DEFAULT, "CFNumberCreate");
+    *(void **)&p_CFNumberGetValue = dlsym(RTLD_DEFAULT, "CFNumberGetValue");
+    *(void **)&p_CFNumberGetTypeID = dlsym(RTLD_DEFAULT, "CFNumberGetTypeID");
+    *(void **)&p_CFDataCreate = dlsym(RTLD_DEFAULT, "CFDataCreate");
+    *(void **)&p_CFPlistCreate = dlsym(RTLD_DEFAULT, "CFPropertyListCreateWithData");
+    *(void **)&p_notify_fd = dlsym(RTLD_DEFAULT, "notify_register_file_descriptor");
     *(void **)&p_IORegSetCFProps = dlsym(RTLD_DEFAULT, "IORegistryEntrySetCFProperties");
     *(void **)&p_IOConnectMapMemory64 = dlsym(RTLD_DEFAULT, "IOConnectMapMemory64");
     p_kDictKeyCB = dlsym(RTLD_DEFAULT, "kCFTypeDictionaryKeyCallBacks");
@@ -62,7 +77,9 @@ static int resolve_syms(void) {
     if (pt) p_kTrue = *pt;
     if (pf) p_kFalse = *pf;
     return (p_CFDictCreate && p_CFDictSetValue && p_CFArrayCreate && p_CFArrayAppend &&
-            p_CFNumberCreate && p_IORegSetCFProps && p_IOConnectMapMemory64 &&
+            p_CFNumberCreate && p_CFNumberGetValue && p_CFNumberGetTypeID &&
+            p_CFDataCreate && p_CFPlistCreate && p_notify_fd &&
+            p_IORegSetCFProps && p_IOConnectMapMemory64 &&
             p_kDictKeyCB && p_kDictValCB && p_kArrayCB && p_kTrue && p_kFalse);
 }
 
@@ -297,6 +314,29 @@ static int configure_spu_button(int feel, int loaded_slots, int enable_multi) {
     return (kr1 == 0 && kr2 == 0) ? 0 : -1;
 }
 
+// Picked in Settings > Skeuse. iOS 10 defaults to 2.
+static int chosen_click(void) {
+    int32_t click = 2, value;
+    uint8_t buf[8192];
+    int fd = open(PREFS_PATH, O_RDONLY);
+    if (fd < 0) return click;
+    ssize_t n = read(fd, buf, sizeof buf);
+    close(fd);
+    CFTypeRef data = n > 0 ? p_CFDataCreate(kCFAllocatorDefault, buf, n) : NULL;
+    CFTypeRef prefs = data ? p_CFPlistCreate(kCFAllocatorDefault, data, 0, NULL, NULL) : NULL;
+    if (prefs && CFGetTypeID(prefs) == CFDictionaryGetTypeID()) {
+        CFStringRef key = cfstr("homeClick");
+        CFNumberRef num = CFDictionaryGetValue(prefs, key);
+        if (num && CFGetTypeID(num) == p_CFNumberGetTypeID() &&
+            p_CFNumberGetValue(num, kCFNumberSInt32Type, &value) && value >= 1 && value <= 3)
+            click = value;
+        CFRelease(key);
+    }
+    if (prefs) CFRelease(prefs);
+    if (data) CFRelease(data);
+    return click;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("skeuse_homebtn: start\n");
@@ -304,7 +344,7 @@ int main(int argc, char **argv) {
         printf("skeuse_homebtn: failed to resolve CF/IOKit symbols\n");
         return 1;
     }
-    int option = 3;
+    int option = 0; // 0 follows Settings
     int boost_pct = 100;
     int enable_multi = 0;
     if (argc > 1) {
@@ -318,12 +358,21 @@ int main(int argc, char **argv) {
     if (argc > 3) {
         enable_multi = atoi(argv[3]) ? 1 : 0;
     }
-    int feel = option - 1;
-    int variant = option;
-    int loaded = setup_maggie_haptics(variant, boost_pct);
-    if (loaded != 4) return 1;
-    int rc = configure_spu_button(feel, loaded, enable_multi);
-    printf("skeuse_homebtn: done (option=%d feel=%d variant=%d boost=%d%% multi=%d slots=%d rc=%d)\n",
-           option, feel, variant, boost_pct, enable_multi, loaded, rc);
-    return rc == 0 ? 0 : 1;
+    int fd = -1, token = -1;
+    if (!option && p_notify_fd(CLICK_CHANGED, &fd, 0, &token) != 0) {
+        printf("skeuse_homebtn: can't watch Settings\n");
+        return 1;
+    }
+    int feel = 1; // iOS 10 always uses medium press force. The click only changes the clips.
+    uint32_t event;
+    do {
+        int variant = option ? option : chosen_click();
+        int loaded = setup_maggie_haptics(variant, boost_pct);
+        if (loaded != 4) return 1;
+        int rc = configure_spu_button(feel, loaded, enable_multi);
+        printf("skeuse_homebtn: done (feel=%d variant=%d boost=%d%% multi=%d slots=%d rc=%d)\n",
+               feel, variant, boost_pct, enable_multi, loaded, rc);
+        if (rc != 0) return 1;
+    } while (!option && read(fd, &event, sizeof event) == sizeof event);
+    return option ? 0 : 1;
 }
