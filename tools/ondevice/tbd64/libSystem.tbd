@@ -8,5 +8,8 @@ exports:
                _accept, _asprintf, _bind, _chmod, _close, _dlerror, _dlopen, _dlsym, _fprintf, _fputc, _free,
                _fwrite, _getpeereid, _listen, _malloc, _memcmp, _memcpy, _pthread_create, _pthread_detach, _pthread_mutex_lock,
                _pthread_mutex_unlock, _read, "_realpath$DARWIN_EXTSN", _setvbuf, _signal, _sleep, _socket, _strdup, _strerror, _strlen,
-               _unlink, _write, dyld_stub_binder ]
+               _unlink, _write, dyld_stub_binder,
+               ___memcpy_chk, __dyld_get_image_header, __tlv_bootstrap, _dladdr, _getenv, _getpid, _lseek, _mach_task_self_, _memchr,
+               _notify_post, _notify_register_check, _notify_register_dispatch, _notify_register_mach_port, _open, _os_log_type_enabled, _pthread_self, _raise, _rename, _sigaction,
+               _snprintf, _strcmp, _strrchr, _sys_icache_invalidate, _vm_protect, _vsnprintf, _xpc_string_get_string_ptr ]
 ...

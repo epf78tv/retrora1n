@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>JetsamProperties</key>
+	<dict>
+		<key>JetsamMemoryLimit</key>
+		<integer>3072</integer>
+		<key>JetsamPriority</key>
+		<integer>-200</integer>
+	</dict>
+	<key>KeepAlive</key>
+	<false/>
+	<key>Label</key>
+	<string>com.apple.CommCenter</string>
+	<key>MachServices</key>
+	<dict>
+		<key>com.apple.CellularPlanDaemon.xpc</key>
+		<true/>
+		<key>com.apple.CellularPlanManager.vinylTest.xpc</key>
+		<true/>
+		<key>com.apple.CommCenter.CallsProvider.xpc</key>
+		<true/>
+		<key>com.apple.basebandd.xpc</key>
+		<true/>
+		<key>com.apple.commcenter</key>
+		<dict>
+			<key>HideUntilCheckIn</key>
+			<true/>
+			<key>ResetAtClose</key>
+			<true/>
+		</dict>
+		<key>com.apple.commcenter.ari.rt.xpc</key>
+		<true/>
+		<key>com.apple.commcenter.atcs.xpc</key>
+		<true/>
+		<key>com.apple.commcenter.cupolicy.xpc</key>
+		<true/>
+		<key>com.apple.commcenter.xpc</key>
+		<dict>
+			<key>HideUntilCheckIn</key>
+			<true/>
+		</dict>
+		<key>com.apple.ipTelephony</key>
+		<true/>
+	</dict>
+	<key>POSIXSpawnType</key>
+	<string>Interactive</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_cc_launch</string>
+		<string>/usr/libexec/skeuse_commcenter10</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/var/tmp/cc10.out</string>
+	<key>StandardOutPath</key>
+	<string>/var/tmp/cc10.out</string>
+	<key>UserName</key>
+	<string>_wireless</string>
+</dict>
+</plist>

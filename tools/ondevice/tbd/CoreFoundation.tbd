@@ -5,5 +5,6 @@ install-name: /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
 exports:
   - targets: [ armv7s-ios ]
     symbols: [ _CFStringCreateWithCString, _kCFAllocatorDefault, _CFCopyDescription, _CFStringGetCString, _CFRelease, _CFArrayGetCount, _CFArrayGetValueAtIndex, _CFDictionaryGetValue, _CFGetTypeID, _CFStringGetTypeID, _CFArrayGetTypeID, _CFBooleanGetTypeID, _CFBooleanGetValue,
-               _CFDictionaryCreate, _CFDictionaryGetTypeID, _CFEqual, _CFNotificationCenterGetLocalCenter, _CFNotificationCenterPostNotification, _CFPreferencesCopyAppValue, _CFStringCreateCopy, _CFStringGetLength, _OBJC_CLASS_$_NSArray, _OBJC_CLASS_$_NSDictionary, ___CFConstantStringClassReference, _kCFCoreFoundationVersionNumber, _kCFTypeDictionaryKeyCallBacks, _kCFTypeDictionaryValueCallBacks ]
+               _CFDictionaryCreate, _CFDictionaryGetTypeID, _CFEqual, _CFNotificationCenterGetLocalCenter, _CFNotificationCenterPostNotification, _CFPreferencesCopyAppValue, _CFStringCreateCopy, _CFStringGetLength, _OBJC_CLASS_$_NSArray, _OBJC_CLASS_$_NSDictionary, ___CFConstantStringClassReference, _kCFCoreFoundationVersionNumber, _kCFTypeDictionaryKeyCallBacks, _kCFTypeDictionaryValueCallBacks,
+               _CFAbsoluteTimeGetCurrent, _CFArrayCreate, _CFNumberGetTypeID, _CFNumberGetValue, _CFNumberIsFloatType, _CFRunLoopAddSource, _CFRunLoopGetCurrent, _CFRunLoopRunInMode, _CFStringCreateMutableCopy, _CFStringReplace, _kCFBooleanTrue, _kCFRunLoopDefaultMode, _kCFTypeArrayCallBacks ]
 ...

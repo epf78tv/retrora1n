@@ -15,6 +15,13 @@ CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7s"
 AUDIO = "Library/Audio/Plug-Ins/HAL/VirtualAudio.plugin/VirtualAudio"
 MEDIA = "System/Library/LaunchDaemons/com.apple.mediaserverd.plist"
 ISP = "System/Library/PrivateFrameworks/H9ISPServices.framework"
+CAMERA_CACHES = {
+    "303aa2c6f9461dbdb0c224d543c26c241b309ce78a4fa9ff5f49ad143efc56da":
+        "e45cb7c37ed8519ddb9e209ec2154a751d2ed95da9cfa9a3b4d437927384b105",
+    # build --cellular
+    "466c3a2b3c6c82ddb9cdde9501fccbc713179c63c3b242cc41eb820ec1897583":
+        "9329935e54e5e1a6a4ecd7069e661bce595c8e24a09bf43db07968084de57231",
+}
 RESOURCES = {
     "Info.plist": "cf477adf6b6b6feac0c173bfb36fb85c83a55255aef3e03e3a50ab3ba9866c8b",
     "_CodeSignature/CodeResources": "3c727b0f043e463c0227db49cef54c5567715986d08a46c98923c9bb73585e5a",
@@ -44,10 +51,13 @@ def audio_plugin(path):
     return data
 
 def camera_cache(path):
-    data = bytearray(checked(path, "303aa2c6f9461dbdb0c224d543c26c241b309ce78a4fa9ff5f49ad143efc56da"))
+    data = bytearray(path.read_bytes())
+    patched = CAMERA_CACHES.get(hashlib.sha256(data).hexdigest())
+    if not patched:
+        raise ValueError(f"hash mismatch: {path}")
     data[0x3E9AA40] = ord("9")
     data[0x3E9AAAD] = ord("D")
-    if hashlib.sha256(data).hexdigest() != "e45cb7c37ed8519ddb9e209ec2154a751d2ed95da9cfa9a3b4d437927384b105":
+    if hashlib.sha256(data).hexdigest() != patched:
         raise ValueError("private cache hash mismatch")
     return data
 

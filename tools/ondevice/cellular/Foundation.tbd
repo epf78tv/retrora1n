@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# Copyright (C) 2026  KiwiOnGit
+# Co-authored (this file): Pavel Bibichenko
+# SPDX-License-Identifier: GPL-2.0-or-later
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/Foundation.framework/Foundation
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _OBJC_CLASS_$_NSProcessInfo, _OBJC_CLASS_$_NSString ]
+...

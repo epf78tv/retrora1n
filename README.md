@@ -23,7 +23,7 @@ The script will automatically download the IPSWs for you, although if you alread
 
 ## Roadmap
 - Linux support will be added eventually
-- Baseband will be added eventually, probably supporting 4G/VoLTE via a shim or modification.
+- Cellular is experimental and not yet tested on a real iPhone 7 (see [Cellular](#cellular-experimental)). VoLTE isn't supported.
 
 ## Usage
 Download using the green "Code" button in the repo to download the code zip and extract it.
@@ -32,6 +32,37 @@ Double-click **retrora1n.command**:
 - Press **1** to build and verify the custom IPSW.
 - Press **2** to install (put the phone in DFU when prompted).
 - Press **3** to boot after installation and every time the phone reboots.
+
+## Cellular (experimental)
+This runs the iOS 10 CommCenter with Skeuse's shim, like Skeuse does on the iPhone SE. There it gives signal, carrier name, SMS and LTE/3G data. Calls are unverified, and nothing here has been tested on a real iPhone 7 yet. It is off by default.
+
+- **iPhone9,3 (Intel modem):** the one to try.
+- **iPhone9,1 (Qualcomm modem):** not expected to work. Restoring installs Apple's latest modem firmware, and turdus_merula warns that iOS 10 can't use it on this model. `enable` refuses unless you set `FORCE=1`.
+
+The modem needs an activation ticket from your own phone, so save it **before** installing:
+
+1. On stock iOS 15, activate the phone with your SIM and check that cellular works. Jailbreak with palera1n, install OpenSSH, and copy this file to your Mac as `exported.plist`:
+   `/private/var/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist`
+2. Build with `python3 build.py build --cellular`, then install, boot and finish Setup as usual.
+3. Run `iproxy 2222 22` (from libimobiledevice) in one Terminal window. In another, get a shell with `ssh -o HostKeyAlgorithms=+ssh-rsa -p 2222 root@localhost`. Copy the same file from iOS 6 to your Mac as `phone.plist`, and keep a backup. If it doesn't exist yet, make one with `plutil -create binary1 phone.plist`.
+4. Put the ticket into it on the Mac:
+   ```sh
+   plutil -replace kPostponementTicket -xml "$(plutil -extract kPostponementTicket xml1 -o - exported.plist)" phone.plist
+   plutil -replace kPostponementTicketLock -bool NO phone.plist
+   ```
+5. Copy `phone.plist` back to the same path on the phone. Then, on the phone:
+   ```sh
+   cd /private/var/wireless/Library/Preferences
+   chown _wireless:_wireless com.apple.commcenter.device_specific_nobackup.plist
+   chmod 600 com.apple.commcenter.device_specific_nobackup.plist
+   launchctl stop com.apple.cfprefsd.xpc.daemon
+   /usr/libexec/skeuse-cellular enable
+   ```
+6. Reboot and boot tethered again.
+
+For mobile data, run `skeuse-cellular data-enable` and boot again. Your carrier may charge for it. `skeuse-cellular disable` turns everything off at the next boot. The log is `/var/tmp/cc10.out`.
+
+Keep the exported files private, they belong to your phone only.
 
 ## Credits
 Thanks to everyone who made this project possible!
