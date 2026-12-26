@@ -7,9 +7,6 @@
 	<key>ProgramArguments</key>
 	<array>
 		<string>/usr/libexec/skeuse_homebtn</string>
-		<string>3</string>
-		<string>100</string>
-		<string>0</string>
 	</array>
 	<key>KeepAlive</key>
 	<dict>

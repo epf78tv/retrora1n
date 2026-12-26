@@ -130,6 +130,13 @@ def profiles(stage, donor):
     if settings.is_file():
         prefs = plistlib.loads(settings.read_bytes())
         prefs["items"] = [item for item in prefs["items"] if item.get("key") != "safari"]
+        prefs["items"] += [
+            {"cell": "PSGroupCell", "label": "Home Button Click",
+             "footerText": "From light (1) to strong (3). iOS 10 uses 2 by default."},
+            {"cell": "PSSegmentCell", "label": "Click", "defaults": "com.skeuse.enhancements",
+             "key": "homeClick", "default": 2, "validValues": [1, 2, 3], "validTitles": ["1", "2", "3"],
+             "PostNotification": "com.skeuse.homebtn"},
+        ]
         settings.write_bytes(plistlib.dumps(prefs, fmt=plistlib.FMT_BINARY))
 
     bkd_job = {

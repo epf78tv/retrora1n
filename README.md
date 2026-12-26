@@ -25,6 +25,9 @@ The script will automatically download the IPSWs for you, although if you alread
 - Linux support will be added eventually
 - Baseband will be added eventually, probably supporting 4G/VoLTE via a shim or modification.
 
+## Home button
+Pick the click strength (1, 2 or 3) in **Settings > Skeuse > Home Button Click**. It changes right away. 2 is the default, like on iOS 10.
+
 ## Usage
 Download using the green "Code" button in the repo to download the code zip and extract it.
 
