@@ -33,6 +33,9 @@ Double-click **retrora1n.command**:
 - Press **2** to install (put the phone in DFU when prompted).
 - Press **3** to boot after installation and every time the phone reboots.
 
+## Newer WebKit in Safari (optional)
+Safari can use [Web Port](https://lululab.net) (WebKit 7624, a third-party package). With the iPhone booted and `iproxy 2222 22` running, run `tools/push_webport.sh`, then open Safari.
+
 ## Credits
 Thanks to everyone who made this project possible!
 
